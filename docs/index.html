@@ -941,6 +941,27 @@
       </div>
     </div>
 
+    <div id="monthPickerOverlay" class="week-picker-overlay" hidden>
+      <div class="week-picker-box">
+        <div id="monthPickerTitle" class="week-picker-title">마감현황을 저장할 달을 선택하세요</div>
+        <div class="week-picker-buttons" style="flex-wrap:wrap;max-width:260px">
+          <button type="button" data-month="1">1월</button>
+          <button type="button" data-month="2">2월</button>
+          <button type="button" data-month="3">3월</button>
+          <button type="button" data-month="4">4월</button>
+          <button type="button" data-month="5">5월</button>
+          <button type="button" data-month="6">6월</button>
+          <button type="button" data-month="7">7월</button>
+          <button type="button" data-month="8">8월</button>
+          <button type="button" data-month="9">9월</button>
+          <button type="button" data-month="10">10월</button>
+          <button type="button" data-month="11">11월</button>
+          <button type="button" data-month="12">12월</button>
+        </div>
+        <button type="button" id="monthPickerCancelBtn" class="week-picker-cancel">취소</button>
+      </div>
+    </div>
+
     <div id="recoveryDatePickerOverlay" class="week-picker-overlay" hidden>
       <div class="week-picker-box">
         <div class="week-picker-title">몇 일자부터 가져와서 바꿀까요?</div>
@@ -1388,6 +1409,9 @@
         monthlyStatusLine: document.getElementById("monthlyStatusLine"),
         weekPickerOverlay: document.getElementById("weekPickerOverlay"),
         weekPickerCancelBtn: document.getElementById("weekPickerCancelBtn"),
+        monthPickerOverlay: document.getElementById("monthPickerOverlay"),
+        monthPickerTitle: document.getElementById("monthPickerTitle"),
+        monthPickerCancelBtn: document.getElementById("monthPickerCancelBtn"),
         recoveryDatePickerOverlay: document.getElementById("recoveryDatePickerOverlay"),
         recoveryDateInput: document.getElementById("recoveryDateInput"),
         recoveryDatePickerConfirmBtn: document.getElementById("recoveryDatePickerConfirmBtn"),
@@ -6619,9 +6643,17 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           return;
         }
 
+        // 달이 바뀐 직후(예: 12월 1일)에 지난달(11월) 마감을 저장하면,
+        // 서버가 실제 오늘 날짜만 보고 "이번달"을 정하면 엉뚱하게
+        // 12월마감 탭에 들어가 버립니다. 그래서 어느 달에 저장할지
+        // 버튼으로 직접 고르게 하고, 그 값을 서버에 같이 보냅니다
+        // (2026-12-01 — 달 선택 가능하게 해달라는 요청).
+        const monthNum = await pickMonthNumber("마감현황을 저장할 달을 선택하세요");
+        if (!monthNum) return;
+
         if (!confirm(
           "마감현황을 저장할까요?\n" +
-          "월현황(주간)의 마감(N) 시트 자료를 26년 마감자료의 이번달 {N}월마감(N) 시트 3행부터 덮어씁니다."
+          "월현황(주간)의 마감(N) 시트 자료를 26년 마감자료의 " + monthNum + "월마감(N) 시트 3행부터 덮어씁니다."
         )) return;
 
         setStatus("마감현황 저장 중... (시간이 걸릴 수 있습니다)", "");
@@ -6656,7 +6688,8 @@ A/S자재 입고설정에서 조회하시면 됩니다.
             body: JSON.stringify({
               action: "updateClosingStatus",
               header: closingHeader,
-              rows: closingRows
+              rows: closingRows,
+              monthNum: monthNum
             })
           });
 
@@ -6911,6 +6944,38 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           el.weekPickerCancelBtn.addEventListener("click", onCancel);
 
           el.weekPickerOverlay.hidden = false;
+        });
+      }
+
+      // "주간마감현황저장"에서 저장할 달을 고를 때 씀 — 12개뿐이라 직접
+      // 입력받지 않고 pickWeekNumber와 같은 방식으로 버튼 중 하나를
+      // 고르게 합니다. title을 넘기면 기본 안내문 대신 그 문구를 보여줍니다.
+      function pickMonthNumber(title) {
+        return new Promise(function(resolve) {
+          el.monthPickerTitle.textContent = title || "마감현황을 저장할 달을 선택하세요";
+          const monthButtons = Array.from(el.monthPickerOverlay.querySelectorAll("[data-month]"));
+
+          function cleanup() {
+            el.monthPickerOverlay.hidden = true;
+            monthButtons.forEach(function(btn) { btn.removeEventListener("click", onPick); });
+            el.monthPickerCancelBtn.removeEventListener("click", onCancel);
+          }
+
+          function onPick(event) {
+            const month = Number(event.currentTarget.dataset.month);
+            cleanup();
+            resolve(month);
+          }
+
+          function onCancel() {
+            cleanup();
+            resolve(null);
+          }
+
+          monthButtons.forEach(function(btn) { btn.addEventListener("click", onPick); });
+          el.monthPickerCancelBtn.addEventListener("click", onCancel);
+
+          el.monthPickerOverlay.hidden = false;
         });
       }
 

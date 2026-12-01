@@ -41,11 +41,17 @@
  *
  * doPost action="updateClosingStatus": "주간업무 > 마감 > 마감현황 저장"
  * 버튼 전용. body에 header(월현황(주간) "마감(N)" 시트의 실제 헤더
- * 배열)와 rows(그 시트의 데이터 행 배열, 헤더 제외)를 담아 보내면:
- * 1) 이번달(Asia/Seoul 기준) "{N}월마감" 또는 "{N}월마감(숫자)" 탭을
+ * 배열)와 rows(그 시트의 데이터 행 배열, 헤더 제외), monthNum(저장할
+ * 달, 1~12 — 화면에서 사용자가 고른 값. 비어있거나 범위 밖이면
+ * Asia/Seoul 기준 오늘 날짜의 달을 씀)를 담아 보내면:
+ * 1) monthNum(또는 이번달) "{N}월마감" 또는 "{N}월마감(숫자)" 탭을
  *    찾고, 없으면 직전달 탭(예: 10월이면 9월마감(N))을 통째로 복사해서
  *    "{N}월마감"이라는 이름으로 새로 만듭니다(1~2행 헤더/서식을 그대로
- *    물려받기 위해 — 직전달 탭도 없으면 에러)
+ *    물려받기 위해 — 직전달 탭도 없으면 에러). monthNum을 받는 이유는
+ *    달이 바뀐 직후(예: 12월 1일)에 지난달(11월) 마감을 저장하면 실제
+ *    오늘 날짜 기준으로는 "12월마감"에 잘못 들어가기 때문입니다
+ *    (2026-12-01 — 화면에서 달을 직접 고를 수 있게 해달라는 요청으로
+ *    추가).
  * 2) 그 탭의 2행(실제 헤더 — 1행은 상위 제목행)과 이름이 같은 열끼리
  *    맞춰서(열 순서가 달라도 안전하도록) 3행부터 기존 내용을 지우고
  *    새 데이터를 씁니다(색상 열은 "061"처럼 0으로 시작해도 숫자로
@@ -105,7 +111,7 @@ function doPost(e) {
     const action = body.action || "";
 
     if (action === "updateClosingStatus") {
-      return jsonOutput_(updateClosingStatusAction_(body.header || [], body.rows || []));
+      return jsonOutput_(updateClosingStatusAction_(body.header || [], body.rows || [], body.monthNum));
     }
 
     return jsonOutput_({ ok: false, error: "알 수 없는 action입니다: " + action });
@@ -160,13 +166,19 @@ function parseClosingArchiveDateValue_(value) {
 }
 
 /**************************************************************
- * Asia/Seoul 기준 이번달 숫자로 "{N}월마감" 또는 "{N}월마감(숫자)"와
- * 이름이 정확히 일치하는 탭을 찾습니다("월"과 "마감" 사이 공백은
- * 있어도/없어도 인식 — doGet의 "1월 마감"도 인식한다는 것과 같은 이유).
+ * requestedMonthNum(1~12)로 "{N}월마감" 또는 "{N}월마감(숫자)"와 이름이
+ * 정확히 일치하는 탭을 찾습니다("월"과 "마감" 사이 공백은 있어도/없어도
+ * 인식 — doGet의 "1월 마감"도 인식한다는 것과 같은 이유). requestedMonthNum이
+ * 비어있거나 1~12 범위 밖이면 Asia/Seoul 기준 오늘 날짜의 달을 씁니다
+ * (달이 바뀐 직후 지난달 마감을 저장할 때는 화면에서 달을 직접 골라
+ * 넘겨줘야 엉뚱한 달 탭에 저장되지 않습니다 — 2026-12-01).
  **************************************************************/
-function findCurrentMonthClosingArchiveSheet_() {
+function findCurrentMonthClosingArchiveSheet_(requestedMonthNum) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const monthNum = Number(Utilities.formatDate(new Date(), "Asia/Seoul", "M"));
+  const requested = Number(requestedMonthNum);
+  const monthNum = requested >= 1 && requested <= 12
+    ? requested
+    : Number(Utilities.formatDate(new Date(), "Asia/Seoul", "M"));
   const pattern = new RegExp("^" + monthNum + "\\s*월\\s*마감(\\s*\\(\\d+\\))?$");
   const sheets = ss.getSheets();
 
@@ -215,14 +227,15 @@ function createCurrentMonthClosingArchiveSheet_(monthNum) {
 
 /**************************************************************
  * "월현황(주간)" 웹앱의 "마감(N)" 시트 자료(header/rows, 헤더 제외한
- * 데이터 행만)를 이번달 "{N}월마감(N)" 탭의 3행부터 덮어씁니다.
+ * 데이터 행만)를 monthNum(또는 이번달) "{N}월마감(N)" 탭의 3행부터
+ * 덮어씁니다.
  **************************************************************/
-function updateClosingStatusAction_(sourceHeader, sourceRows) {
+function updateClosingStatusAction_(sourceHeader, sourceRows, monthNum) {
   if (!Array.isArray(sourceRows) || !sourceRows.length) {
     return { ok: false, error: "저장할 마감 데이터가 없습니다." };
   }
 
-  const found = findCurrentMonthClosingArchiveSheet_();
+  const found = findCurrentMonthClosingArchiveSheet_(monthNum);
   let sheet = found.sheet;
 
   if (!sheet) {
