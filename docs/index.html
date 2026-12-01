@@ -186,6 +186,12 @@
       .status-line.error { color: var(--danger); }
       .status-line.ok { color: var(--success); }
 
+      .last-run-note {
+        font-size: 13px;
+        color: var(--success);
+        margin-left: 10px;
+      }
+
       .monthly-counts-bar {
         padding: 8px 12px;
         margin-bottom: 8px;
@@ -739,6 +745,7 @@
 
       <div id="dailyCheckAddedConfirmRow" class="toolbar factory-actions">
         <button type="button" id="dailyCheckAddedConfirmBtn">추가건 분석</button>
+        <span id="dailyCheckAddedConfirmLastRun" class="last-run-note"></span>
       </div>
 
       <div id="dailyPackagingActions" class="toolbar factory-actions">
@@ -1530,6 +1537,7 @@
         dailyReceiptAccumulateBtn: document.getElementById("dailyReceiptAccumulateBtn"),
         dailyCheckAddedConfirmRow: document.getElementById("dailyCheckAddedConfirmRow"),
         dailyCheckAddedConfirmBtn: document.getElementById("dailyCheckAddedConfirmBtn"),
+        dailyCheckAddedConfirmLastRun: document.getElementById("dailyCheckAddedConfirmLastRun"),
         dailyAddedEntriesTabs: document.getElementById("dailyAddedEntriesTabs"),
         dailyShowOnlyMaterialBtn: document.getElementById("dailyShowOnlyMaterialBtn"),
         dailyHideMaterialBtn: document.getElementById("dailyHideMaterialBtn"),
@@ -1903,6 +1911,37 @@
       function setDailyStatus_(message, kind) {
         el.dailyStatusLine.textContent = message || "";
         el.dailyStatusLine.className = "status-line" + (kind ? " " + kind : "");
+      }
+
+      // "추가건 분석" 버튼을 마지막으로 누른 시각을 버튼 옆에 표시합니다.
+      // 새로고침해도 남아있도록 localStorage에 저장합니다.
+      const DAILY_CHECK_ADDED_LAST_RUN_KEY_ = "dailyCheckAddedConfirmLastRunAt";
+
+      function showDailyCheckAddedLastRun_() {
+        let iso = "";
+        try {
+          iso = localStorage.getItem(DAILY_CHECK_ADDED_LAST_RUN_KEY_) || "";
+        } catch (_) {
+          iso = "";
+        }
+        const d = iso ? new Date(iso) : null;
+        if (!d || isNaN(d.getTime())) {
+          el.dailyCheckAddedConfirmLastRun.textContent = "";
+          return;
+        }
+        const pad = function(n) { return String(n).padStart(2, "0"); };
+        el.dailyCheckAddedConfirmLastRun.textContent =
+          "마지막 누른 시간: " + pad(d.getMonth() + 1) + "/" + pad(d.getDate()) +
+          " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+      }
+
+      function markDailyCheckAddedLastRun_() {
+        try {
+          localStorage.setItem(DAILY_CHECK_ADDED_LAST_RUN_KEY_, new Date().toISOString());
+        } catch (_) {
+          // localStorage를 못 쓰는 환경이면 조용히 건너뜁니다.
+        }
+        showDailyCheckAddedLastRun_();
       }
 
       // 일일접수현황/포장일자확인 중 선택을 바꾸면, 이전 선택에서 보던
@@ -3327,6 +3366,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
         );
         if (!proceed) return;
 
+        markDailyCheckAddedLastRun_();
         setDailyStatus_("추가건 확인 중...", "");
         el.dailyCheckAddedConfirmBtn.disabled = true;
 
@@ -8001,6 +8041,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       (async function bootstrap() {
         await loadConfig();
         // 기본 활성 탭을 두지 않음 — 탭을 직접 눌러야 그때 데이터를 불러옵니다.
+        showDailyCheckAddedLastRun_();
       })();
     </script>
   </body>
