@@ -607,6 +607,7 @@
       <button type="button" class="page-nav-btn active" data-page="daily">일일업무</button>
       <button type="button" class="page-nav-btn" data-page="weekly">주간업무</button>
       <button type="button" class="page-nav-btn" data-page="monthly">월간업무</button>
+      <button type="button" class="page-nav-btn" id="exportShipmentCheckBtn">수출건출고확인</button>
       <button type="button" class="page-nav-btn" id="workManualToggleBtn">업무메뉴얼</button>
     </div>
 
@@ -1450,6 +1451,7 @@
         saveMonthlyClosingConfigBtn: document.getElementById("saveMonthlyClosingConfigBtn"),
         monthlyConfigPanelToggleBtn: document.getElementById("monthlyConfigPanelToggleBtn"),
         monthlyRegularTaskManualBtn: document.getElementById("monthlyRegularTaskManualBtn"),
+        exportShipmentCheckBtn: document.getElementById("exportShipmentCheckBtn"),
         workManualToggleBtn: document.getElementById("workManualToggleBtn"),
         workManualRow: document.getElementById("workManualRow"),
         workManualDailyToggleBtn: document.getElementById("workManualDailyToggleBtn"),
@@ -7714,6 +7716,9 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       el.dailyManualBtn.addEventListener("click", showDailyManual_);
       el.monthlyRegularTaskManualBtn.addEventListener("click", showMonthlyRegularTaskManual_);
 
+      el.exportShipmentCheckBtn.addEventListener("click", function() {
+        window.open("export-shipment-check.html", "_blank");
+      });
       el.workManualToggleBtn.addEventListener("click", function() {
         const isActive = el.workManualToggleBtn.classList.toggle("active");
         el.workManualRow.hidden = !isActive;

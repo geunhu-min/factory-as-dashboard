@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>확정납기 대시보드</title>
+<!-- xlsx-js-style: SheetJS 기반, 셀 음영(스타일) 저장 지원 -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --text:#1d2330; --muted:#6b7280; --line:#e5e7eb;
+  --accent:#2563eb; --accent-soft:#e8efff; --warn:#b45309; --warn-soft:#fef3c7;
+  --danger:#b91c1c; --danger-soft:#fee2e2; --ok:#047857; --ok-soft:#d1fae5; --row-hover:#f3f4f6;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111318; --panel:#1a1d24; --text:#e6e8ee; --muted:#9aa1ad; --line:#2b2f39;
+    --accent:#6ea0ff; --accent-soft:#1f2a44; --warn:#fbbf24; --warn-soft:#3a2f12;
+    --danger:#f87171; --danger-soft:#3b1a1a; --ok:#34d399; --ok-soft:#123227; --row-hover:#222630;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111318; --panel:#1a1d24; --text:#e6e8ee; --muted:#9aa1ad; --line:#2b2f39;
+  --accent:#6ea0ff; --accent-soft:#1f2a44; --warn:#fbbf24; --warn-soft:#3a2f12;
+  --danger:#f87171; --danger-soft:#3b1a1a; --ok:#34d399; --ok-soft:#123227; --row-hover:#222630;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Pretendard","Malgun Gothic",system-ui,sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 16px;font-size:13px}
+.drop{border:2px dashed var(--line);border-radius:12px;background:var(--panel);padding:28px 16px;text-align:center;cursor:pointer;transition:.15s}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop b{color:var(--accent)}
+.drop.small{padding:10px 16px;text-align:left;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:16px 0}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi .l{color:var(--muted);font-size:12px}
+.kpi .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:16px}
+.panel h2{font-size:14px;margin:0 0 10px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.controls input[type=text],.controls input[type=date],.controls select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit}
+.controls input[type=text]{min-width:220px;flex:1}
+.controls label{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:13px;white-space:nowrap}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.days{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.day{flex:0 0 auto;min-width:130px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer;background:var(--bg);text-align:left;color:var(--text)}
+.day.sel{border-color:var(--accent);background:var(--accent-soft)}
+.day .d{font-weight:700;font-size:13px}
+.day .s{font-size:12px;color:var(--muted)}
+.day .bar{height:4px;border-radius:2px;background:var(--accent);margin-top:6px;opacity:.75}
+.day.past{opacity:.55}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:600;cursor:pointer;user-select:none;position:sticky;top:0;background:var(--panel)}
+th.num,td.num{text-align:right}
+th .arr{opacity:.6;margin-left:4px}
+tbody tr.main{cursor:pointer}
+tbody tr.main:hover{background:var(--row-hover)}
+td.name{white-space:normal;min-width:200px;font-weight:600}
+.badge{display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:600;margin-left:6px}
+.b-past{background:var(--danger-soft);color:var(--danger)}
+.b-today{background:var(--warn-soft);color:var(--warn)}
+.b-soon{background:var(--accent-soft);color:var(--accent)}
+.b-later{background:var(--ok-soft);color:var(--ok)}
+.muted{color:var(--muted)}
+tr.detail td{background:var(--bg);padding:0}
+.detail-inner{padding:8px 14px 12px 34px}
+.detail-inner table th{position:static;background:transparent;cursor:default}
+.detail-inner td,.detail-inner th{padding:4px 10px;font-size:13px}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+.foot{color:var(--muted);font-size:12px;margin-top:8px}
+.err{color:var(--danger);margin-top:8px}
+.dp{position:relative;display:flex;gap:6px;align-items:center}
+.dp select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit}
+.dpbtn{background:var(--bg);color:var(--text);border:1px solid var(--line);display:flex;gap:6px;align-items:center;min-width:150px}
+.dpbtn .dpl{color:var(--muted);font-size:12px}
+.dpbtn.set{border-color:var(--accent);color:var(--accent)}
+.dpbtn.active{box-shadow:0 0 0 2px var(--accent)}
+.dppop{position:absolute;top:calc(100% + 6px);left:0;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:12px;width:300px}
+.dppop .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:700}
+.dppop .hd button{background:transparent;color:var(--text);border:1px solid var(--line);padding:2px 10px}
+.dppop .hint{font-size:12px;color:var(--muted);margin-bottom:6px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.cal .wd{font-size:11px;color:var(--muted);padding:2px 0}
+.cal .wd.sun,.cal .c.sun{color:var(--danger)}
+.cal .wd.sat,.cal .c.sat{color:var(--accent)}
+.cal .c{position:relative;background:transparent;color:var(--text);border:0;border-radius:8px;padding:6px 0 10px;font-size:13px;cursor:pointer}
+.cal .c:hover{background:var(--row-hover)}
+.cal .c.out{opacity:.35}
+.cal .c.today{outline:1px solid var(--warn)}
+.cal .c.inr{background:var(--accent-soft);border-radius:0}
+.cal .c.edge{background:var(--accent);color:#fff;border-radius:8px}
+.cal .c .cnt{position:absolute;left:0;right:0;bottom:1px;font-size:9px;color:var(--muted);line-height:1}
+.cal .c.edge .cnt{color:#fff}
+.dppop .ft{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dppop .ft button{background:var(--bg);color:var(--text);border:1px solid var(--line);padding:4px 10px;font-size:12px}
+.cats{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.cats .lbl{color:var(--muted);font-size:13px;margin-right:4px}
+.chip{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:13px}
+.chip .n{color:var(--muted);font-size:12px;margin-left:4px}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip.on .n{color:#fff;opacity:.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <h1 style="margin:0">확정납기 대시보드</h1>
+    <button type="button" id="orderLoadBtn" class="ghost" style="padding:4px 10px;font-size:13px">수주내역 불러오기</button>
+    <input id="orderFileInput" type="file" accept=".xls,.xlsx,.csv" hidden>
+    <button type="button" id="inspLoadBtn" class="ghost" style="padding:4px 10px;font-size:13px">입고계획 불러오기</button>
+    <input id="inspFileInput" type="file" accept=".xls,.xlsx,.csv" hidden>
+  </div>
+  <p class="sub">수주 엑셀(grd_Group_*.xls)을 넣으면 수주건명 · 확정납기 기준으로 묶어서 보여줍니다. 파일은 이 브라우저 안에서만 읽고 어디로도 보내지 않습니다.</p>
+
+  <div id="drop" class="drop">
+    <div><b>엑셀 파일을 여기에 끌어다 놓거나 클릭해서 선택</b></div>
+    <div class="muted" style="font-size:12px;margin-top:4px">.xls / .xlsx · 수주 파일(수주건명, 확정납기, 단품코드, 수주량) + 입고계획 파일(단품코드, 품질검사상태)을 같이 넣어도 됩니다</div>
+    <input id="file" type="file" accept=".xls,.xlsx,.csv" multiple hidden>
+  </div>
+  <div id="err" class="err"></div>
+
+  <div id="app" hidden>
+    <div class="kpis">
+      <div class="kpi"><div class="l">수주건 (건명×확정납기)</div><div class="v" id="k-cnt">-</div></div>
+      <div class="kpi"><div class="l">총 수주량</div><div class="v" id="k-qty">-</div></div>
+      <div class="kpi"><div class="l">총 품목수 (단품코드 합)</div><div class="v" id="k-sku">-</div></div>
+      <div class="kpi"><div class="l">오늘 출고예정</div><div class="v" id="k-today">-</div></div>
+      <div class="kpi"><div class="l">출고예정일 지남</div><div class="v" id="k-past">-</div></div>
+      <div class="kpi"><div class="l">검사대기 품목 (단품코드)</div><div class="v" id="k-wait">-</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="cats" id="cats"></div>
+      <div class="cats" id="insp" style="margin:0"></div>
+    </div>
+
+    <div class="panel">
+      <h2>출고예정일별 <span class="muted" style="font-weight:400">— 날짜를 누르면 그 날만 봅니다</span></h2>
+      <div class="days" id="days"></div>
+    </div>
+
+    <div class="panel">
+      <div class="controls" style="margin-bottom:10px">
+        <input type="text" id="q" placeholder="수주건명 · 수주번호 · 대리점 · 단품코드 검색">
+        <div class="dp">
+          <select id="basis"><option value="due">확정납기</option><option value="ship" selected>출고예정일</option></select>
+          <button type="button" id="dpFrom" class="dpbtn" data-target="from"><span class="ico">📅</span><span class="dpl">시작일</span><span id="dpFromText">선택</span></button>
+          <span class="muted">~</span>
+          <button type="button" id="dpTo" class="dpbtn" data-target="to"><span class="ico">📅</span><span class="dpl">종료일</span><span id="dpToText">선택</span></button>
+          <div id="dpPop" class="dppop" hidden></div>
+          <input type="hidden" id="from"><input type="hidden" id="to">
+        </div>
+        <label><input type="checkbox" id="hidePast"> 지난 출고예정 숨기기</label>
+        <button class="ghost" id="reset">필터 초기화</button>
+        <button id="csv" title="현재 필터 기준: 수주건 요약 시트 + 출고예정일별 단품(단품코드·색상·수량) 시트">엑셀 내려받기</button>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div class="foot" id="foot"></div>
+    </div>
+    <div class="drop small" id="drop2"><b>다른 파일 불러오기 (수주 / 입고계획)</b><span class="muted" id="fname"></span></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const DAY = 86400000;
+  const fmt = n => n.toLocaleString('ko-KR');
+  const WD = ['일','월','화','수','목','금','토'];
+
+  let groups = [];         // 집계 결과
+  let selDay = null;       // 출고예정일 필터 (ms)
+  let sort = { key: 'due', dir: 1 };
+  const open = new Set();
+
+  const today = (() => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); })();
+
+  // ---------- 날짜 ----------
+  function toUTC(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return Math.round((v - 25569) * DAY); // 엑셀 serial
+    if (v instanceof Date) return Date.UTC(v.getFullYear(), v.getMonth(), v.getDate());
+    const m = String(v).match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+    if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+    const m2 = String(v).match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m2) return Date.UTC(+m2[1], +m2[2] - 1, +m2[3]);
+    return null;
+  }
+  const ymd = t => new Date(t).toISOString().slice(0, 10);
+  const md = t => { const d = new Date(t); return `${d.getUTCMonth()+1}/${d.getUTCDate()}(${WD[d.getUTCDay()]})`; };
+  const full = t => `${ymd(t)} (${WD[new Date(t).getUTCDay()]})`;
+  // 출고예정일 = 확정납기에서 영업일(토·일 제외) 2일 전
+  function shipDate(due) {
+    let t = due, n = 0;
+    while (n < 2) {
+      t -= DAY;
+      const w = new Date(t).getUTCDay();
+      if (w !== 0 && w !== 6) n++;
+    }
+    return t;
+  }
+  function badge(t) {
+    const diff = Math.round((t - today) / DAY);
+    if (diff < 0) return `<span class="badge b-past">D+${-diff}</span>`;
+    if (diff === 0) return `<span class="badge b-today">D-day</span>`;
+    if (diff <= 3) return `<span class="badge b-soon">D-${diff}</span>`;
+    return `<span class="badge b-later">D-${diff}</span>`;
+  }
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  // ---------- 파일 읽기 ----------
+  function bindDrop(el) {
+    el.addEventListener('click', () => $('file').click());
+    el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); });
+    el.addEventListener('dragleave', () => el.classList.remove('over'));
+    el.addEventListener('drop', e => { e.preventDefault(); el.classList.remove('over'); if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
+  }
+  bindDrop($('drop')); bindDrop($('drop2'));
+  $('file').addEventListener('change', e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; });
+
+  // 수주 파일 / 입고계획 파일을 열 이름으로 구분해서 읽음
+  function loadFiles(files) { $('err').textContent = ''; [...files].forEach(load); }
+  function load(file) {
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const wb = XLSX.read(new Uint8Array(r.result), { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+        const isPlan = rows.slice(0, 10).some(row => row.some(c => String(c).trim() === '품질검사상태'));
+        if (isPlan) {
+          buildInsp(rows);
+          inspFile = file.name;
+        } else {
+          build(rows);
+          renderCats();
+          $('fname').textContent = `${file.name} · 원본 ${fmt(rowsUsed)}행`;
+          selDay = null; open.clear();
+        }
+        renderInspInfo();
+        if (records.length) { $('drop').hidden = true; $('app').hidden = false; render(); }
+        else if (isPlan) $('err').textContent = `입고계획 파일(${file.name})을 읽었습니다. 이제 수주 파일을 넣어 주세요.`;
+      } catch (ex) {
+        $('err').textContent = `${file.name}: 파일을 읽지 못했습니다 - ` + ex.message;
+      }
+    };
+    r.readAsArrayBuffer(file);
+  }
+
+  // 제목 옆 "수주내역 불러오기" 버튼 — 자동 판별 없이 항상 수주 파일로 바로 교체합니다.
+  function loadOrderFile_(file) {
+    $('err').textContent = '';
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const wb = XLSX.read(new Uint8Array(r.result), { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+        build(rows);
+        renderCats();
+        $('fname').textContent = `${file.name} · 원본 ${fmt(rowsUsed)}행`;
+        selDay = null; open.clear();
+        if (records.length) { $('drop').hidden = true; $('app').hidden = false; render(); }
+      } catch (ex) {
+        $('err').textContent = `${file.name}: 파일을 읽지 못했습니다 - ` + ex.message;
+      }
+    };
+    r.readAsArrayBuffer(file);
+  }
+  $('orderLoadBtn').addEventListener('click', () => $('orderFileInput').click());
+  $('orderFileInput').addEventListener('change', e => {
+    if (e.target.files.length) loadOrderFile_(e.target.files[0]);
+    e.target.value = '';
+  });
+
+  // ---------- 품질검사상태 (입고계획) ----------
+  let insp = new Map(), inspFile = '', selInsp = new Set();
+  let inboundQty = new Map(); // 단품코드 -> 입고량 합계(입고계획 T열)
+  const INSP = ['검사대기', '검사완료'];
+  const NONE = '__none'; // 검사상태 빈칸 (입고계획에 검사대기/완료가 없는 단품)
+  // 입고계획 엑셀은 1~2행이 헤더, F열(단품코드)·M열(품질검사상태)·T열(입고량)이
+  // 고정 위치라 변환 과정에서 헤더 텍스트가 깨져도 열 위치로 바로 읽습니다.
+  function buildInsp(rows) {
+    const CODE_COL = 5;    // F열: 단품코드
+    const STATUS_COL = 12; // M열: 품질검사상태
+    const QTY_COL = 19;    // T열: 입고량
+    const HEADER_ROWS = 2; // 1~2행: 헤더
+    const m = new Map();
+    const q = new Map();
+    for (let i = HEADER_ROWS; i < rows.length; i++) {
+      const code = String(rows[i][CODE_COL] ?? '').trim();
+      if (!code) continue;
+      const st = String(rows[i][STATUS_COL] ?? '').trim();
+      if (INSP.includes(st)) {
+        if (!m.has(code)) m.set(code, new Set());
+        m.get(code).add(st);
+      }
+      const qty = Number(rows[i][QTY_COL]) || 0;
+      if (qty) q.set(code, (q.get(code) || 0) + qty);
+    }
+    // 같은 단품코드에 대기·완료가 섞이면 '검사대기'로 봄 (아직 남은 검사가 있음)
+    insp = new Map([...m].map(([k, s]) => [k, s.has('검사대기') ? '검사대기' : '검사완료']));
+    inboundQty = q;
+  }
+
+  // 검사상태가 검사대기/빈칸인데 입고계획상 입고량이 있으면 재고확인이 필요합니다.
+  function stockCheckFlag_(code) {
+    const st = insp.get(code) || '';
+    const needsCheck = st !== '검사완료' && (inboundQty.get(code) || 0) > 0;
+    return needsCheck ? 0 : '';
+  }
+
+  function loadInspFile_(file) {
+    $('err').textContent = '';
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const wb = XLSX.read(new Uint8Array(r.result), { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+        buildInsp(rows);
+        inspFile = file.name;
+        renderInspInfo();
+        if (records.length) render();
+      } catch (ex) {
+        $('err').textContent = `${file.name}: 입고계획 파일을 읽지 못했습니다 - ` + ex.message;
+      }
+    };
+    r.readAsArrayBuffer(file);
+  }
+  $('inspLoadBtn').addEventListener('click', () => $('inspFileInput').click());
+  $('inspFileInput').addEventListener('change', e => {
+    if (e.target.files.length) loadInspFile_(e.target.files[0]);
+    e.target.value = '';
+  });
+  const inspBadge = s => s === '검사대기' ? '<span class="badge b-today">검사대기</span>' : s === '검사완료' ? '<span class="badge b-later">검사완료</span>' : '';
+  function renderInspInfo() {
+    if (!insp.size) {
+      $('insp').innerHTML = `<span class="lbl">품질검사상태</span><span class="muted" style="font-size:13px">제목 옆 '입고계획 불러오기' 버튼으로 입고계획 엑셀을 넣으면 단품코드(F열)·품질검사상태(M열) 기준으로 비교해서 검사대기/검사완료를 표시합니다.</span>`;
+      return;
+    }
+    const n = { 검사대기: 0, 검사완료: 0, [NONE]: 0 };
+    for (const x of records) n[insp.get(x.code) || NONE]++;
+    $('insp').innerHTML = `<span class="lbl">품질검사상태</span>
+      <button class="chip ${selInsp.size ? '' : 'on'}" data-insp="">전체</button>` +
+      [...INSP, NONE].map(s => `<button class="chip ${selInsp.has(s) ? 'on' : ''}" data-insp="${s}">${s === NONE ? '빈칸' : s}<span class="n">${fmt(n[s])}</span></button>`).join('') +
+      `<span class="muted" style="font-size:12px;margin-left:6px">${esc(inspFile)} · 검사상태 있는 단품코드 ${fmt(insp.size)}개</span>`;
+  }
+
+  // 이 대시보드는 수출건 출고확인용이라 제품구분을 이 3개로 제한합니다.
+  const EXPORT_CATS_ = ['충주1제품', '충주2제품', 'F우레탄제품'];
+
+  let rowsUsed = 0;
+  function build(rows) {
+    const hi = rows.findIndex(r => r.some(c => String(c).trim() === '수주건명'));
+    if (hi < 0) throw new Error("'수주건명' 열을 찾을 수 없습니다.");
+    const H = rows[hi].map(c => String(c).trim());
+    const col = n => H.indexOf(n);
+    const c = { name: col('수주건명'), due: col('확정납기'), code: col('단품코드'), qty: col('수주량'),
+                no: col('수주번호'), agent: col('대리점'), office: col('사업소'), color: col('색상'),
+                item: col('단품명칭'), wh: col('출고창고') };
+    for (const k of ['name','due','code','qty']) if (c[k] < 0) throw new Error(`필수 열이 없습니다: ${{name:'수주건명',due:'확정납기',code:'단품코드',qty:'수주량'}[k]}`);
+
+    c.cat = col('제품구분');
+    const get = (r, i) => i >= 0 ? String(r[i] ?? '').trim() : '';
+    records = [];
+    for (let i = hi + 1; i < rows.length; i++) {
+      const r = rows[i];
+      const name = get(r, c.name), code = get(r, c.code);
+      const due = toUTC(r[c.due]);
+      if (!code && !name) continue;          // 합계(Total) 행 등 제외
+      if (due == null) continue;
+      const cat = get(r, c.cat) || '(구분 없음)';
+      if (c.cat >= 0 && !EXPORT_CATS_.includes(cat)) continue; // 수출 대상 제품구분만 사용
+      records.push({ name: name || '(건명 없음)', due, code, qty: Number(r[c.qty]) || 0,
+        no: get(r, c.no), agent: get(r, c.agent), office: get(r, c.office),
+        color: get(r, c.color), item: get(r, c.item), cat });
+    }
+    rowsUsed = records.length;
+    catCount = new Map();
+    for (const x of records) catCount.set(x.cat, (catCount.get(x.cat) || 0) + 1);
+    selCats = new Set();
+    hasCat = c.cat >= 0;
+  }
+
+  // 선택된 제품구분 행만으로 수주건 묶기
+  function aggregate() {
+    const map = new Map();
+    for (const x of records) {
+      if (selCats.size && !selCats.has(x.cat)) continue;
+      const st = insp.get(x.code) || '';
+      if (selInsp.size && !selInsp.has(st || NONE)) continue;
+      const key = x.name + '\u0001' + x.due;
+      let g = map.get(key);
+      if (!g) {
+        g = { key, name: x.name, due: x.due, qty: 0, nos: new Set(), agents: new Set(), cats: new Set(), codes: new Set(), items: new Map(), wait: new Set(), done: new Set() };
+        map.set(key, g);
+      }
+      if (st === '검사대기') g.wait.add(x.code); else if (st === '검사완료') g.done.add(x.code);
+      g.qty += x.qty;
+      if (x.no) g.nos.add(x.no);
+      if (x.agent) g.agents.add(x.agent);
+      g.cats.add(x.cat);
+      g.codes.add(x.code);
+      const ik = x.code + '\u0001' + x.color;
+      let it = g.items.get(ik);
+      if (!it) { it = { code: x.code, color: x.color, item: x.item, cat: x.cat, insp: st, qty: 0 }; g.items.set(ik, it); }
+      it.qty += x.qty;
+    }
+    groups = [...map.values()].map((g, i) => ({
+      ...g, id: i, sku: g.codes.size,
+      noText: [...g.nos].join(', '), agentText: [...g.agents].join(', '), catText: [...g.cats].join(', '),
+      inspN: g.wait.size * 1000 + g.done.size,
+      inspText: [g.wait.size ? `검사대기 ${g.wait.size}` : '', g.done.size ? `검사완료 ${g.done.size}` : ''].filter(Boolean).join(' / '),
+      search: (g.name + ' ' + [...g.nos].join(' ') + ' ' + [...g.agents].join(' ') + ' ' + [...g.codes].join(' ')).toLowerCase()
+    }));
+  }
+
+  let records = [], catCount = new Map(), selCats = new Set(), hasCat = false;
+
+  function renderCats() {
+    if (!hasCat) { $('cats').innerHTML = '<span class="muted">이 파일에는 제품구분 열이 없습니다.</span>'; return; }
+    const cats = [...catCount.entries()].sort((a, b) => b[1] - a[1]);
+    $('cats').innerHTML = `<span class="lbl">제품구분 <span style="font-size:12px">(여러 개 선택 가능)</span></span>
+      <button class="chip ${selCats.size ? '' : 'on'}" data-cat="">전체</button>` +
+      cats.map(([k, n]) => `<button class="chip ${selCats.has(k) ? 'on' : ''}" data-cat="${esc(k)}">${esc(k)}<span class="n">${fmt(n)}</span></button>`).join('');
+  }
+
+  // ---------- 필터/정렬 ----------
+  function filtered() {
+    const q = $('q').value.trim().toLowerCase();
+    const from = $('from').value ? toUTC($('from').value) : null;
+    const to = $('to').value ? toUTC($('to').value) : null;
+    const hidePast = $('hidePast').checked;
+    const byShip = $('basis').value === 'ship';
+    return groups.filter(g => {
+      const s = shipDate(g.due);
+      const d = byShip ? s : g.due;
+      if (q && !g.search.includes(q)) return false;
+      if (from != null && d < from) return false;
+      if (to != null && d > to) return false;
+      if (hidePast && s < today) return false;
+      return true;
+    });
+  }
+
+  const COLS = [
+    { key: 'due',   label: '확정납기' },
+    { key: 'ship',  label: '출고예정일 (영업일 D-2)' },
+    { key: 'name',  label: '수주건명' },
+    { key: 'insp',  label: '검사상태' },
+    { key: 'no',    label: '수주번호' },
+    { key: 'agent', label: '대리점' },
+    { key: 'cat',   label: '제품구분' },
+    { key: 'sku',   label: '품목수량', num: true },
+    { key: 'qty',   label: '수주량', num: true },
+  ];
+  const sv = (g, k) => k === 'ship' ? shipDate(g.due) : k === 'no' ? g.noText : k === 'agent' ? g.agentText : k === 'cat' ? g.catText : k === 'insp' ? g.inspN : g[k];
+
+  function render() {
+    aggregate();
+    updateDpBtn();
+    // 헤더
+    $('thead').innerHTML = COLS.map(c =>
+      `<th data-k="${c.key}" class="${c.num ? 'num' : ''}">${c.label}${sort.key === c.key ? `<span class="arr">${sort.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('');
+
+    const base = filtered();
+
+    // 출고예정일 스트립 (날짜 선택 전 기준)
+    const byDay = new Map();
+    for (const g of base) {
+      const s = shipDate(g.due);
+      const d = byDay.get(s) || { n: 0, q: 0, codes: new Set() };
+      d.n++; d.q += g.qty; for (const c of g.codes) d.codes.add(c);
+      byDay.set(s, d);
+    }
+    const days = [...byDay.entries()].sort((a, b) => a[0] - b[0]);
+    const maxQ = Math.max(1, ...days.map(d => d[1].q));
+    if (selDay != null && !byDay.has(selDay)) selDay = null;
+    $('days').innerHTML = days.map(([t, d]) =>
+      `<button class="day ${t === selDay ? 'sel' : ''} ${t < today ? 'past' : ''}" data-t="${t}">
+         <div class="d">${md(t)}${t === today ? ' · 오늘' : ''}</div>
+         <div class="s">${fmt(d.n)}건 · ${fmt(d.codes.size)}품목 · ${fmt(d.q)}개</div>
+         <div class="bar" style="width:${Math.max(6, d.q / maxQ * 100)}%"></div>
+       </button>`).join('') || '<span class="muted">해당 없음</span>';
+
+    let list = selDay != null ? base.filter(g => shipDate(g.due) === selDay) : base;
+    list = list.slice().sort((a, b) => {
+      let x = sv(a, sort.key), y = sv(b, sort.key);
+      if (typeof x === 'string') return x.localeCompare(y, 'ko') * sort.dir || a.due - b.due;
+      return (x - y) * sort.dir || a.name.localeCompare(b.name, 'ko');
+    });
+    current = list;
+
+    // KPI
+    const totQ = list.reduce((s, g) => s + g.qty, 0);
+    const totS = list.reduce((s, g) => s + g.sku, 0);
+    $('k-cnt').textContent = fmt(list.length);
+    $('k-qty').textContent = fmt(totQ);
+    $('k-sku').textContent = fmt(totS);
+    $('k-today').textContent = fmt(list.filter(g => shipDate(g.due) === today).length) + '건';
+    $('k-past').textContent = fmt(list.filter(g => shipDate(g.due) < today).length) + '건';
+    const waitCodes = new Set(); for (const g of list) for (const c of g.wait) waitCodes.add(c);
+    $('k-wait').textContent = insp.size ? fmt(waitCodes.size) + '품목' : '파일 없음';
+
+    // 표
+    if (!list.length) { $('tbody').innerHTML = `<tr><td colspan="${COLS.length}" class="empty">조건에 맞는 수주건이 없습니다.</td></tr>`; }
+    else $('tbody').innerHTML = list.map(g => {
+      const s = shipDate(g.due);
+      const row = `<tr class="main" data-id="${g.id}">
+        <td>${open.has(g.key) ? '▾' : '▸'} ${full(g.due)}</td>
+        <td>${full(s)}${badge(s)}</td>
+        <td class="name">${esc(g.name)}</td>
+        <td>${g.wait.size ? `<span class="badge b-today" style="margin:0">대기 ${g.wait.size}</span> ` : ''}${g.done.size ? `<span class="badge b-later" style="margin:0">완료 ${g.done.size}</span>` : ''}</td>
+        <td class="muted">${esc(g.noText)}</td>
+        <td class="muted">${esc(g.agentText)}</td>
+        <td class="muted">${esc(g.catText)}</td>
+        <td class="num">${fmt(g.sku)}</td>
+        <td class="num"><b>${fmt(g.qty)}</b></td></tr>`;
+      if (!open.has(g.key)) return row;
+      const items = [...g.items.values()].sort((a, b) => b.qty - a.qty);
+      return row + `<tr class="detail"><td colspan="${COLS.length}"><div class="detail-inner"><table>
+        <thead><tr><th>단품코드</th><th>단품명칭</th><th>색상</th><th>제품구분</th><th>검사상태</th><th class="num">수주량</th></tr></thead>
+        <tbody>${items.map(it => `<tr><td>${esc(it.code)}</td><td>${esc(it.item)}</td><td>${esc(it.color)}</td><td>${esc(it.cat)}</td><td>${inspBadge(it.insp)}</td><td class="num">${fmt(it.qty)}</td></tr>`).join('')}</tbody>
+      </table></div></td></tr>`;
+    }).join('');
+
+    $('foot').textContent = `표시 ${fmt(list.length)}건 / 전체 ${fmt(groups.length)}건 · 품목수량 = 서로 다른 단품코드 수 · 출고예정일 = 확정납기에서 영업일 2일 전 (토·일 제외)`;
+  }
+  let current = [];
+
+  // ---------- 달력 기간 선택 ----------
+  let viewM = null; // 달력에 보이는 달 (UTC, 1일)
+  const monthStart = t => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
+  const addMonth = (t, n) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1); };
+  const getRange = () => [$('from').value ? toUTC($('from').value) : null, $('to').value ? toUTC($('to').value) : null];
+  function setRange(a, b) { $('from').value = a != null ? ymd(a) : ''; $('to').value = b != null ? ymd(b) : ''; }
+
+  let dpTarget = 'from'; // 지금 고르는 칸: 'from'(시작일) / 'to'(종료일)
+
+  function updateDpBtn() {
+    const [a, b] = getRange();
+    $('dpFromText').textContent = a == null ? '선택' : md(a);
+    $('dpToText').textContent = b == null ? '선택' : md(b);
+    $('dpFrom').classList.toggle('set', a != null);
+    $('dpTo').classList.toggle('set', b != null);
+    const open = !$('dpPop').hidden;
+    $('dpFrom').classList.toggle('active', open && dpTarget === 'from');
+    $('dpTo').classList.toggle('active', open && dpTarget === 'to');
+  }
+
+  function renderCal() {
+    const [a, b] = getRange();
+    const byShip = $('basis').value === 'ship';
+    const cnt = new Map();
+    for (const g of groups) { const d = byShip ? shipDate(g.due) : g.due; cnt.set(d, (cnt.get(d) || 0) + 1); }
+    const first = viewM, d0 = new Date(first);
+    const start = first - d0.getUTCDay() * DAY;
+    let cells = '';
+    for (let i = 0; i < 42; i++) {
+      const t = start + i * DAY, dd = new Date(t), w = dd.getUTCDay();
+      const cls = ['c'];
+      if (dd.getUTCMonth() !== d0.getUTCMonth()) cls.push('out');
+      if (w === 0) cls.push('sun'); if (w === 6) cls.push('sat');
+      if (t === today) cls.push('today');
+      if (t === a || t === b) cls.push('edge');
+      else if (a != null && b != null && t > a && t < b) cls.push('inr');
+      const n = cnt.get(t);
+      cells += `<button type="button" class="${cls.join(' ')}" data-t="${t}">${dd.getUTCDate()}${n ? `<span class="cnt">${n}건</span>` : ''}</button>`;
+    }
+    const which = dpTarget === 'from' ? '시작일' : '종료일';
+    $('dpPop').innerHTML = `
+      <div class="hd"><button type="button" data-nav="-1">‹</button><span>${d0.getUTCFullYear()}년 ${d0.getUTCMonth() + 1}월</span><button type="button" data-nav="1">›</button></div>
+      <div class="hint"><b style="color:var(--accent)">${which}</b>을 고르세요 · 숫자 아래는 ${byShip ? '출고예정' : '확정납기'} 건수</div>
+      <div class="cal">${['일','월','화','수','목','금','토'].map((x, i) => `<div class="wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${x}</div>`).join('')}${cells}</div>
+      <div class="ft">
+        <button type="button" data-q="today">오늘</button>
+        <button type="button" data-q="tomorrow">내일</button>
+        <button type="button" data-q="clear">${which} 지우기</button>
+      </div>`;
+  }
+
+  function openCal(target) {
+    const pop = $('dpPop');
+    if (!pop.hidden && dpTarget === target) { pop.hidden = true; updateDpBtn(); return; }
+    dpTarget = target;
+    const [a, b] = getRange();
+    const cur = target === 'from' ? a : b;
+    viewM = monthStart(cur ?? (target === 'to' ? a : b) ?? today);
+    const btn = $(target === 'from' ? 'dpFrom' : 'dpTo');
+    pop.style.left = btn.offsetLeft + 'px';
+    renderCal(); pop.hidden = false; updateDpBtn();
+  }
+  $('dpFrom').addEventListener('click', e => { e.stopPropagation(); openCal('from'); });
+  $('dpTo').addEventListener('click', e => { e.stopPropagation(); openCal('to'); });
+
+  function pick(t) {
+    let [a, b] = getRange();
+    if (dpTarget === 'from') { a = t; if (b != null && b < a) b = a; }   // 시작일이 종료일보다 늦으면 종료일도 맞춤
+    else { b = t; if (a != null && a > b) a = b; }
+    setRange(a, b);
+    $('dpPop').hidden = true;
+    render();
+  }
+  $('dpPop').addEventListener('click', e => {
+    e.stopPropagation();
+    const nav = e.target.closest('[data-nav]');
+    if (nav) { viewM = addMonth(viewM, +nav.dataset.nav); renderCal(); return; }
+    const q = e.target.closest('[data-q]');
+    if (q) {
+      if (q.dataset.q === 'clear') {
+        const [a, b] = getRange();
+        setRange(dpTarget === 'from' ? null : a, dpTarget === 'to' ? null : b);
+        $('dpPop').hidden = true; render(); return;
+      }
+      pick(q.dataset.q === 'today' ? today : today + DAY); return;
+    }
+    const c = e.target.closest('.c');
+    if (c) pick(+c.dataset.t);
+  });
+  document.addEventListener('click', () => {
+    if (!$('dpPop').hidden) { $('dpPop').hidden = true; updateDpBtn(); }
+  });
+
+  // ---------- 이벤트 ----------
+  $('thead').addEventListener('click', e => {
+    const th = e.target.closest('th'); if (!th) return;
+    const k = th.dataset.k;
+    sort = sort.key === k ? { key: k, dir: -sort.dir } : { key: k, dir: (k === 'qty' || k === 'sku') ? -1 : 1 };
+    render();
+  });
+  $('tbody').addEventListener('click', e => {
+    const tr = e.target.closest('tr.main'); if (!tr) return;
+    const k = groups[+tr.dataset.id].key; open.has(k) ? open.delete(k) : open.add(k); render();
+  });
+  $('cats').addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    const k = b.dataset.cat;
+    if (!k) selCats.clear(); else selCats.has(k) ? selCats.delete(k) : selCats.add(k);
+    renderCats(); render();
+  });
+  $('insp').addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    const k = b.dataset.insp;
+    if (!k) selInsp.clear(); else selInsp.has(k) ? selInsp.delete(k) : selInsp.add(k);
+    renderInspInfo(); render();
+  });
+  $('days').addEventListener('click', e => {
+    const b = e.target.closest('.day'); if (!b) return;
+    const t = +b.dataset.t; selDay = selDay === t ? null : t; render();
+  });
+  for (const id of ['q', 'from', 'to', 'hidePast', 'basis']) $(id).addEventListener('input', render);
+  $('reset').addEventListener('click', () => {
+    $('q').value = ''; $('from').value = ''; $('to').value = ''; $('hidePast').checked = false; selDay = null;
+    selCats.clear(); renderCats(); selInsp.clear(); renderInspInfo(); render();
+  });
+  $('csv').addEventListener('click', () => {
+    // 시트1: 출고예정일별 단품 (출고예정일 + 단품코드 + 색상 합산)
+    const byShip = new Map();
+    for (const g of current) {
+      const s = shipDate(g.due);
+      for (const it of g.items.values()) {
+        const k = g.due + '\u0001' + it.code + '\u0001' + it.color;
+        let x = byShip.get(k);
+        if (!x) { x = { s, due: g.due, code: it.code, item: it.item, color: it.color, cat: it.cat, insp: it.insp, qty: 0, names: new Set() }; byShip.set(k, x); }
+        x.qty += it.qty; x.names.add(g.name);
+      }
+    }
+    const ship = [...byShip.values()].sort((a, b) => a.s - b.s || a.due - b.due || a.code.localeCompare(b.code) || a.color.localeCompare(b.color));
+    const sheet1 = [['확정납기', '출고예정일', '단품코드', '색상', '수량', '단품명칭', '제품구분', '수주건명', '검사상태', '재고확인필요']];
+    let prev = null, sub = 0;
+    const pushSub = () => { if (prev != null) sheet1.push(['', `${ymd(prev)} 소계`, '', '', sub, '', '', '', '', '']); };
+    for (const x of ship) {
+      if (x.s !== prev) { pushSub(); prev = x.s; sub = 0; }
+      sheet1.push([ymd(x.due), ymd(x.s), x.code, x.color, x.qty, x.item, x.cat, [...x.names].join(', '), x.insp, stockCheckFlag_(x.code)]);
+      sub += x.qty;
+    }
+    pushSub();
+
+    // 시트2: 수주건 요약 (화면 표와 동일)
+    const sheet2 = [['확정납기', '출고예정일', '수주건명', '검사상태', '수주번호', '대리점', '제품구분', '품목수량', '수주량']]
+      .concat(current.map(g => [ymd(g.due), ymd(shipDate(g.due)), g.name, g.inspText, g.noText, g.agentText, g.catText, g.sku, g.qty]));
+
+    const wb = XLSX.utils.book_new();
+    const ws1 = XLSX.utils.aoa_to_sheet(sheet1);
+    ws1['!cols'] = [{ wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 8 }, { wch: 8 }, { wch: 30 }, { wch: 12 }, { wch: 40 }, { wch: 10 }, { wch: 12 }];
+    const ws2 = XLSX.utils.aoa_to_sheet(sheet2);
+    ws2['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 36 }, { wch: 22 }, { wch: 18 }, { wch: 10 }, { wch: 16 }, { wch: 8 }, { wch: 8 }];
+    // 제품구분 칸 음영: 목제상품 = 빨강, 충주2제품 = 노랑
+    // 검사상태 칸 음영: 검사완료 = 파랑 (요약 시트는 검사대기 없이 완료만 있는 건)
+    const shade = (ws, rows, col, pick) => {
+      for (let r = 1; r < rows.length; r++) {
+        const rgb = pick(String(rows[r][col] ?? ''));
+        if (!rgb) continue;
+        const ref = XLSX.utils.encode_cell({ r, c: col });
+        if (ws[ref]) ws[ref].s = { fill: { patternType: 'solid', fgColor: { rgb } } };
+      }
+    };
+    const catColor = v => v.includes('목제상품') ? 'FF8080' : v.includes('충주2제품') ? 'FFFF00' : null;
+    const doneColor = v => v.includes('검사완료') && !v.includes('검사대기') ? '9BC2E6' : null;
+    shade(ws1, sheet1, 6, catColor);
+    shade(ws2, sheet2, 6, catColor);
+    shade(ws1, sheet1, 8, doneColor);
+    shade(ws2, sheet2, 3, doneColor);
+    XLSX.utils.book_append_sheet(wb, ws1, '출고예정일별 단품');
+    XLSX.utils.book_append_sheet(wb, ws2, '수주건 요약');
+    XLSX.writeFile(wb, `확정납기_${ymd(today)}.xlsx`);
+  });
+})();
+</script>
+</body>
+</html>
