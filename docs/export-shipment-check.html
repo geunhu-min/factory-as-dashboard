@@ -287,6 +287,7 @@ tr.detail td{background:var(--bg);padding:0}
   // ---------- 품질검사상태 (입고계획) ----------
   let insp = new Map(), inspFile = '', selInsp = new Set();
   let inboundQty = new Map(); // 단품코드 -> 입고량 합계(입고계획 T열)
+  let planCodes = new Set(); // 입고계획 파일에 등장한 모든 단품코드(상태·입고량 무관)
   const INSP = ['검사대기', '검사완료'];
   const NONE = '__none'; // 검사상태 빈칸 (입고계획에 검사대기/완료가 없는 단품)
   // 입고계획 엑셀은 1~2행이 헤더, F열(단품코드)·M열(품질검사상태)·T열(입고량)이
@@ -298,9 +299,11 @@ tr.detail td{background:var(--bg);padding:0}
     const HEADER_ROWS = 2; // 1~2행: 헤더
     const m = new Map();
     const q = new Map();
+    const codes = new Set();
     for (let i = HEADER_ROWS; i < rows.length; i++) {
       const code = String(rows[i][CODE_COL] ?? '').trim();
       if (!code) continue;
+      codes.add(code);
       const st = String(rows[i][STATUS_COL] ?? '').trim();
       if (INSP.includes(st)) {
         if (!m.has(code)) m.set(code, new Set());
@@ -312,6 +315,7 @@ tr.detail td{background:var(--bg);padding:0}
     // 같은 단품코드에 대기·완료가 섞이면 '검사대기'로 봄 (아직 남은 검사가 있음)
     insp = new Map([...m].map(([k, s]) => [k, s.has('검사대기') ? '검사대기' : '검사완료']));
     inboundQty = q;
+    planCodes = codes;
   }
 
   // 검사상태가 검사대기/빈칸인데 입고계획상 입고량이 있으면 재고확인이 필요합니다.
@@ -319,6 +323,12 @@ tr.detail td{background:var(--bg);padding:0}
     const st = insp.get(code) || '';
     const needsCheck = st !== '검사완료' && (inboundQty.get(code) || 0) > 0;
     return needsCheck ? 0 : '';
+  }
+
+  // 수주내역에는 있는데 입고계획 파일에 아예 없는(단품코드 자체가 없는) 품목은
+  // 아직 투입이 안 된 것으로 보고 0으로 표시합니다. 입고계획을 안 불러왔으면 판단 불가라 비워둡니다.
+  function notInPlanFlag_(code) {
+    return planCodes.size && !planCodes.has(code) ? 0 : '';
   }
 
   function loadInspFile_(file) {
@@ -678,12 +688,12 @@ tr.detail td{background:var(--bg);padding:0}
       }
     }
     const ship = [...byShip.values()].sort((a, b) => a.s - b.s || a.due - b.due || a.code.localeCompare(b.code) || a.color.localeCompare(b.color));
-    const sheet1 = [['확정납기', '출고예정일', '단품코드', '색상', '수량', '단품명칭', '제품구분', '수주건명', '검사상태', '재고확인필요']];
+    const sheet1 = [['확정납기', '출고예정일', '단품코드', '색상', '수량', '단품명칭', '제품구분', '수주건명', '검사상태', '재고확인필요', '투입여부']];
     let prev = null, sub = 0;
-    const pushSub = () => { if (prev != null) sheet1.push(['', `${ymd(prev)} 소계`, '', '', sub, '', '', '', '', '']); };
+    const pushSub = () => { if (prev != null) sheet1.push(['', `${ymd(prev)} 소계`, '', '', sub, '', '', '', '', '', '']); };
     for (const x of ship) {
       if (x.s !== prev) { pushSub(); prev = x.s; sub = 0; }
-      sheet1.push([ymd(x.due), ymd(x.s), x.code, x.color, x.qty, x.item, x.cat, [...x.names].join(', '), x.insp, stockCheckFlag_(x.code)]);
+      sheet1.push([ymd(x.due), ymd(x.s), x.code, x.color, x.qty, x.item, x.cat, [...x.names].join(', '), x.insp, stockCheckFlag_(x.code), notInPlanFlag_(x.code)]);
       sub += x.qty;
     }
     pushSub();
@@ -694,7 +704,7 @@ tr.detail td{background:var(--bg);padding:0}
 
     const wb = XLSX.utils.book_new();
     const ws1 = XLSX.utils.aoa_to_sheet(sheet1);
-    ws1['!cols'] = [{ wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 8 }, { wch: 8 }, { wch: 30 }, { wch: 12 }, { wch: 40 }, { wch: 10 }, { wch: 12 }];
+    ws1['!cols'] = [{ wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 8 }, { wch: 8 }, { wch: 30 }, { wch: 12 }, { wch: 40 }, { wch: 10 }, { wch: 12 }, { wch: 10 }];
     const ws2 = XLSX.utils.aoa_to_sheet(sheet2);
     ws2['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 36 }, { wch: 22 }, { wch: 18 }, { wch: 10 }, { wch: 16 }, { wch: 8 }, { wch: 8 }];
     // 제품구분 칸 음영: 목제상품 = 빨강, 충주2제품 = 노랑
@@ -709,10 +719,12 @@ tr.detail td{background:var(--bg);padding:0}
     };
     const catColor = v => v.includes('목제상품') ? 'FF8080' : v.includes('충주2제품') ? 'FFFF00' : null;
     const doneColor = v => v.includes('검사완료') && !v.includes('검사대기') ? '9BC2E6' : null;
+    const notInPlanColor = v => v === '0' ? 'FF0000' : null;
     shade(ws1, sheet1, 6, catColor);
     shade(ws2, sheet2, 6, catColor);
     shade(ws1, sheet1, 8, doneColor);
     shade(ws2, sheet2, 3, doneColor);
+    shade(ws1, sheet1, 10, notInPlanColor);
     XLSX.utils.book_append_sheet(wb, ws1, '출고예정일별 단품');
     XLSX.utils.book_append_sheet(wb, ws2, '수주건 요약');
     XLSX.writeFile(wb, `확정납기_${ymd(today)}.xlsx`);
