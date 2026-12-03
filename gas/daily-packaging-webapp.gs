@@ -228,8 +228,8 @@ function doPost(e) {
  * 기준으로 먼저 묶어서 그 안에서 생산일 기준 오름차순으로 정렬한 뒤
  * writeSheet2Action_로 "시트2"에 씁니다.
  *
- * 시트1이 실제 대조/출력에 쓰는 열은 O열(15번째)까지뿐이므로, 시트에
- * 그보다 더 많은 열이 있어도 딱 그만큼만 읽어 전송량을 줄입니다
+ * 시트1이 실제 대조/출력에 쓰는 열은 P열(16번째, 작업시작시간)까지이므로,
+ * 시트에 그보다 더 많은 열이 있어도 딱 그만큼만 읽어 전송량을 줄입니다
  * (결과에는 영향 없는, 대조 조건과 무관한 안전한 최적화입니다).
  **************************************************************/
 function checkPackagingDateAction_(sheet, keys) {
@@ -251,9 +251,10 @@ function checkPackagingDateAction_(sheet, keys) {
   const lastRow = sheet.getLastRow();
   const lastColumn = sheet.getLastColumn();
   const matchedRows = [];
+  const earlyFlags = [];
 
   if (lastRow >= 2 && lastColumn >= 1 && infoByKey.size) {
-    const columnsToRead = Math.min(lastColumn, 15); // O열까지만 있으면 됨
+    const columnsToRead = Math.min(lastColumn, 16); // P열까지만 있으면 됨
     const values = sheet.getRange(2, 1, lastRow - 1, columnsToRead).getValues();
 
     values.forEach(function(row) {
@@ -281,13 +282,15 @@ function checkPackagingDateAction_(sheet, keys) {
         row[13], // N열 생산량
         row[14], // O열 미포장량
         info.customerName, // 접수데이터 고객명
-        info.defect         // 접수데이터 하자내역
+        info.defect,        // 접수데이터 하자내역
+        isEarlyProductionTime_(row[15]) // P열 작업시작시간(정렬/출력용 아님, 임시로 끝에 붙여 sort와 같이 이동시킴)
       ]);
     });
   }
 
   // 제품코드 기준으로 먼저 묶고, 같은 제품코드 안에서는 생산일 기준
-  // 오름차순으로 정렬합니다.
+  // 오름차순으로 정렬합니다(끝에 붙인 isEarlyProductionTime_ 플래그도
+  // 같은 행 안에 있어서 행째로 같이 움직입니다).
   matchedRows.sort(function(a, b) {
     const codeA = normalizeText_(a[4]);
     const codeB = normalizeText_(b[4]);
@@ -298,7 +301,13 @@ function checkPackagingDateAction_(sheet, keys) {
     return dateA < dateB ? -1 : dateA > dateB ? 1 : 0;
   });
 
-  return writeSheet2Action_(matchedRows);
+  // 정렬이 끝난 뒤, 맨 끝에 붙여뒀던 플래그를 분리해서 writeSheet2Action_에
+  // 넘길 실제 11열짜리 행으로 되돌립니다.
+  matchedRows.forEach(function(row) {
+    earlyFlags.push(row.pop());
+  });
+
+  return writeSheet2Action_(matchedRows, earlyFlags);
 }
 
 
@@ -326,8 +335,15 @@ function formatDateOnly_(value) {
  * 내려받았을 때 바로 가로로 출력할 수 있게) 잘리는 열이 없도록
  * 합니다(autoResizeColumns는 한글 너비를 실제보다 좁게 계산하는
  * 경우가 있어 쓰지 않습니다).
+ *
+ * earlyFlags(선택)는 rows와 같은 길이/순서의 boolean 배열로, true인
+ * 행의 "생산일" 칸에 노란색 음영을 넣습니다(원본 P열 작업시작시간이
+ * 00:00:01~08:30:00 사이인 행 — checkPackagingDateAction_이 넘겨줌).
+ * writeSheet2 액션처럼 직접 호출될 때는(earlyFlags 없음) 음영을 넣지
+ * 않습니다. 응답의 rows에도 row.highlight로 같이 돌려줘서, 화면
+ * 표(대시보드)도 같은 칸을 노란색으로 표시할 수 있게 합니다.
  **************************************************************/
-function writeSheet2Action_(rows) {
+function writeSheet2Action_(rows, earlyFlags) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = getOrCreateSheet_(ss, DAILY_SHEET2_NAME);
   const columnCount = DAILY_SHEET2_HEADER.length;
@@ -359,7 +375,51 @@ function writeSheet2Action_(rows) {
     sheet.setColumnWidth(idx + 1, width);
   });
 
-  return readSheetObject_(sheet);
+  // 원본(포장실적상세 시트1 P열 "작업시작시간")의 시/분/초가
+  // 00:00:01~08:30:00 사이인 행은 "생산일" 칸에 노란색 음영을 넣습니다
+  // (야간 생산분 표시용). exportSheetsSubsetAsXlsxBase64_가 이 시트를
+  // copyTo로 복사해 내보내므로, 여기서 넣은 음영이 "포장일엑셀다운로드"
+  // 파일에도 그대로 남습니다.
+  const productionDateColIndex = DAILY_SHEET2_HEADER.indexOf("생산일");
+  const hasEarlyFlags = Array.isArray(earlyFlags) && earlyFlags.length === rows.length;
+
+  if (rows.length && productionDateColIndex !== -1 && hasEarlyFlags) {
+    const backgrounds = earlyFlags.map(function(isEarly) {
+      return [isEarly ? "#FFFF00" : null];
+    });
+    sheet.getRange(2, productionDateColIndex + 1, rows.length, 1).setBackgrounds(backgrounds);
+  }
+
+  const result = readSheetObject_(sheet);
+
+  if (hasEarlyFlags) {
+    result.rows.forEach(function(row, idx) {
+      row.highlight = !!earlyFlags[idx];
+    });
+  }
+
+  return result;
+}
+
+
+/**************************************************************
+ * 값(Date 또는 "2026-08-17 10:27:49" 같은 문자열)에서 시:분:초를 뽑아,
+ * 00:00:01~08:30:00 사이(양 끝 포함)인지 판단합니다. 시간 정보를 못
+ * 찾으면 false를 반환합니다.
+ **************************************************************/
+function isEarlyProductionTime_(value) {
+  let timeText;
+
+  if (Object.prototype.toString.call(value) === "[object Date]") {
+    timeText = Utilities.formatDate(value, "Asia/Seoul", "HH:mm:ss");
+  } else {
+    const text = String(value === null || value === undefined ? "" : value).trim();
+    const match = /(\d{2}):(\d{2}):(\d{2})\s*$/.exec(text);
+    if (!match) return false;
+    timeText = match[0];
+  }
+
+  return timeText >= "00:00:01" && timeText <= "08:30:00";
 }
 
 

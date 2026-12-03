@@ -2160,7 +2160,7 @@
       function renderDailyTable_(header, rows, options) {
         dailyCurrentHeader = header;
         dailyCurrentRows = rows.map(function(row) {
-          return { rowIndex: row.rowIndex, values: row.values.slice(), loaded: row.values.slice() };
+          return { rowIndex: row.rowIndex, values: row.values.slice(), loaded: row.values.slice(), highlight: !!row.highlight };
         });
         dailyCheckedRowPositions = new Set();
         dailyTableOptions_ = {
@@ -2465,6 +2465,11 @@
         const companyColIndex = findHeaderIndex_(header, "회사");
         const categoryColIndex = findHeaderIndex_(header, "구분");
 
+        // 포장일확인 결과의 "생산일"은 원본(포장실적상세 P열 작업시작시간)이
+        // 00:00:01~08:30:00 사이면 노란색 음영으로 표시(서버가 보내준
+        // row.highlight 기준 — isEarlyProductionTime_ 참고)
+        const productionDateColIndex = findHeaderIndex_(header, "생산일");
+
         // 회의자료 표에서 금액 칸을 고치면 그 행의 일일합계(금액+패널티)와
         // 맨 아래 일일합계 요약행(금액/패널티/일일합계 합계)도 바로 같이
         // 바뀌어 보이게 하기 위한 열 위치(회의자료가 아닌 다른 표에는
@@ -2621,6 +2626,10 @@
 
             if (colIndex === sequenceColIndex || colIndex === companyColIndex || colIndex === categoryColIndex) {
               td.classList.add("seq-value-cell");
+            }
+
+            if (colIndex === productionDateColIndex && row.highlight) {
+              td.style.backgroundColor = "yellow";
             }
 
             if (colIndex === accessionColIndex && requirementColIndex !== -1) {
