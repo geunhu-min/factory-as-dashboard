@@ -85,6 +85,10 @@
  *   버튼 액션. "회의자료" 시트에서 접수일자가 오늘보다 이전인 행을
  *   모두 지우고, "일일합계" 요약행의 금액/패널티 합계를 다시
  *   계산합니다.
+ * - doPost action="lookupPartNames": "개선대책서발행" 버튼 전용. 회의자료
+ *   에는 없는 "부품명"을, 그 원본인 "유형별자료" 시트에서 접수번호+순번+
+ *   부품코드로 찾아 돌려줍니다(개선대책서 웹앱으로 보낼 자료를 만들기
+ *   전에, 화면이 먼저 이 액션으로 부품명을 채워 넣습니다).
  *
  * 배포 방법
  * ------------------------------------------------------------
@@ -198,10 +202,66 @@ function doPost(e) {
       return jsonOutput_(deletePreviousDaysMeetingMaterialAction_());
     }
 
+    if (action === "lookupPartNames") {
+      return jsonOutput_(lookupPartNamesAction_(body.keys || []));
+    }
+
     return jsonOutput_({ error: "알 수 없는 action입니다: " + action });
   } catch (error) {
     return jsonOutput_({ error: error.message });
   }
+}
+
+
+/**************************************************************
+ * "개선대책서발행" 버튼 전용. keys는 회의자료에서 체크한 행들의
+ * { receiptNo(접수번호), seq(순번), partCode(부품코드) } 배열입니다.
+ * 회의자료 시트에는 "부품명" 열이 없어서(MEETING_MATERIAL_HEADER 참고),
+ * "추가건 확인"의 원본인 "유형별자료" 시트에서 접수번호+순번+부품코드가
+ * 같은 행을 찾아 그 행의 부품명을 돌려줍니다. 응답은
+ * { partNames: { "접수번호||순번||부품코드": "부품명", ... } } 형태이고,
+ * 못 찾은 키는 아예 들어있지 않습니다(화면에서 빈 칸으로 처리).
+ **************************************************************/
+function lookupPartNamesAction_(keys) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName("유형별자료");
+  if (!sheet) throw new Error("'유형별자료' 시트를 찾을 수 없습니다.");
+
+  const result = {};
+  const values = readAllValues_(sheet);
+  if (!values.length) return { partNames: result };
+
+  const header = values[0];
+  const receiptIdx = findHeaderIndexLenient_(header, "접수번호");
+  const seqIdx = findHeaderIndexLenient_(header, "순번");
+  const codeIdx = findHeaderIndexLenient_(header, "부품코드");
+  const nameIdx = findHeaderIndexLenient_(header, "부품명");
+
+  if (receiptIdx === -1 || seqIdx === -1 || codeIdx === -1 || nameIdx === -1) {
+    throw new Error("'유형별자료'에서 접수번호/순번/부품코드/부품명 열을 모두 찾지 못했습니다.");
+  }
+
+  const byKey = new Map();
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    const key = [
+      normalizeText_(row[receiptIdx]),
+      normalizeText_(row[seqIdx]),
+      normalizeText_(row[codeIdx])
+    ].join("||");
+    if (!byKey.has(key)) byKey.set(key, String(row[nameIdx] || ""));
+  }
+
+  keys.forEach(function(k) {
+    const key = [
+      normalizeText_(k.receiptNo),
+      normalizeText_(k.seq),
+      normalizeText_(k.partCode)
+    ].join("||");
+    if (byKey.has(key)) result[key] = byKey.get(key);
+  });
+
+  return { partNames: result };
 }
 
 

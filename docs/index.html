@@ -712,6 +712,14 @@
             <button id="saveRecoveryPhotoConfigBtn">회수사진 연결</button>
             <button type="button" id="openRecoveryPhotoConfigBtn">열기</button>
           </div>
+          <div class="config-row">
+            <label>
+              웹 앱 URL
+              <input id="dailyImprovementWebappUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+            </label>
+            <button id="saveDailyImprovementConfigBtn">개선대책서 연결</button>
+            <button type="button" id="openDailyImprovementConfigBtn">열기</button>
+          </div>
           <div id="dailyPageStatusLine" class="status-line"></div>
         </div>
       </div>
@@ -768,6 +776,7 @@
 
       <div id="dailyMeetingMaterialTopActions" class="added-entries-tabs">
         <span class="tabs-spacer"></span>
+        <button type="button" id="dailyIssueImprovementBtn">개선대책서발행</button>
         <button type="button" id="dailyReceiptConnectBtn">접수데이터 연결</button>
       </div>
 
@@ -1494,6 +1503,8 @@
         saveDailyRecoveryAccumulateConfigBtn: document.getElementById("saveDailyRecoveryAccumulateConfigBtn"),
         dailyServiceShipmentWebappUrl: document.getElementById("dailyServiceShipmentWebappUrl"),
         saveDailyServiceShipmentConfigBtn: document.getElementById("saveDailyServiceShipmentConfigBtn"),
+        dailyImprovementWebappUrl: document.getElementById("dailyImprovementWebappUrl"),
+        saveDailyImprovementConfigBtn: document.getElementById("saveDailyImprovementConfigBtn"),
         dailyConfigPanelToggleBtn: document.getElementById("dailyConfigPanelToggleBtn"),
         dailyConfigPanelBody: document.getElementById("dailyConfigPanelBody"),
         dailyPageStatusLine: document.getElementById("dailyPageStatusLine"),
@@ -1530,6 +1541,7 @@
         dailyMeetingMaterialViewBtn: document.getElementById("dailyMeetingMaterialViewBtn"),
         dailyMeetingMaterialTopActions: document.getElementById("dailyMeetingMaterialTopActions"),
         dailyReceiptConnectBtn: document.getElementById("dailyReceiptConnectBtn"),
+        dailyIssueImprovementBtn: document.getElementById("dailyIssueImprovementBtn"),
         dailyMeetingMaterialActions: document.getElementById("dailyMeetingMaterialActions"),
         dailyMeetingMaterialSortBtn: document.getElementById("dailyMeetingMaterialSortBtn"),
         dailyMeetingMaterialDeletePreviousBtn: document.getElementById("dailyMeetingMaterialDeletePreviousBtn"),
@@ -1571,6 +1583,7 @@
         openDailyRecoveryConfigBtn: document.getElementById("openDailyRecoveryConfigBtn"),
         openDailyRecoveryAccumulateConfigBtn: document.getElementById("openDailyRecoveryAccumulateConfigBtn"),
         openDailyServiceShipmentConfigBtn: document.getElementById("openDailyServiceShipmentConfigBtn"),
+        openDailyImprovementConfigBtn: document.getElementById("openDailyImprovementConfigBtn"),
         openConfigBtn: document.getElementById("openConfigBtn"),
         openMonthlyConfigBtn: document.getElementById("openMonthlyConfigBtn"),
         openRecoveryConfigBtn: document.getElementById("openRecoveryConfigBtn"),
@@ -1673,7 +1686,8 @@
         monthlyInhouseUrl: "https://script.google.com/macros/s/AKfycbxaPoZtwvxgHgu6vuAb1cKuCjsqb37EGCI7X3YCtIhMpeBqQW4BymG3UJS6ia6KRRzxQw/exec",
         monthlyOutsourceUrl: "https://script.google.com/macros/s/AKfycbyfTq9qHgXK7i-5Bo3odEcZdOe2T5q7ZJ-y92O4WN5dVGj72um0CudI-2sSzUJm1sK6wA/exec",
         monthlyFinalClosingUrl: "https://script.google.com/macros/s/AKfycbw7JPiX7xSFzAVFW24S59EA1OsTmJ5UEAQv-0TZ4N07VA64cJZKH-ggwroXBAu6OoEs/exec",
-        recoveryPhotoUrl: "https://script.google.com/macros/s/AKfycbzzN9-S5VjKd_fO-8hsGs-aRqIHHI_wEUTTwMNnEbc9AdLw9bHr31P4Uqoj-SEznF5qnA/exec"
+        recoveryPhotoUrl: "https://script.google.com/macros/s/AKfycbzzN9-S5VjKd_fO-8hsGs-aRqIHHI_wEUTTwMNnEbc9AdLw9bHr31P4Uqoj-SEznF5qnA/exec",
+        dailyImprovementUrl: "https://script.google.com/macros/s/AKfycbyDJzy1w2lXnOGkSGRbg536YcY0bfLxHqYkBXjBW0fCaptsReHnz8SjYipO681kKpaf/exec"
       };
 
       // server.js(로컬 서버)가 있는지 여부 — "/api/google-published-csv"
@@ -1735,6 +1749,7 @@
         el.dailyRecoveryAccumulateWebappUrl.value = saved.dailyRecoveryAccumulateUrl || "";
         el.dailyServiceShipmentWebappUrl.value = saved.dailyServiceShipmentUrl || "";
         el.recoveryPhotoWebappUrl.value = saved.recoveryPhotoUrl || "";
+        el.dailyImprovementWebappUrl.value = saved.dailyImprovementUrl || "";
         dailyPackagingLastDate = saved.dailyPackagingLastDate || "";
       }
 
@@ -1906,6 +1921,14 @@
         saveConfigField_(
           { recoveryPhotoUrl: el.recoveryPhotoWebappUrl.value.trim() },
           "회수사진",
+          el.dailyPageStatusLine
+        );
+      }
+
+      function saveDailyImprovementConfig() {
+        saveConfigField_(
+          { dailyImprovementUrl: el.dailyImprovementWebappUrl.value.trim() },
+          "개선대책서",
           el.dailyPageStatusLine
         );
       }
@@ -3674,6 +3697,141 @@ A/S자재 입고설정에서 조회하시면 됩니다.
         dailyMeetingMaterialOrderDirty = true;
         redrawDailyTable_();
         setDailyStatus_("정렬했습니다. \"저장\"을 눌러야 시트에도 반영됩니다.", "ok");
+      }
+
+      // "개선대책서발행" 버튼 — 회의자료 표에서 체크한 건들로 "개선대책서"
+      // 스프레드시트에 건당 시트 하나씩(시트2, 시트3...) 만듭니다. 회의자료
+      // 시트에는 "부품코드"만 있고 "부품명"은 없어서(MEETING_MATERIAL_HEADER
+      // 참고), "추가건 확인"의 원본인 "유형별자료" 시트에서 접수번호+순번+
+      // 부품코드로 부품명을 먼저 조회한 뒤(일일접수현황 웹앱의
+      // lookupPartNames 액션), 그 결과를 합쳐서 개선대책서 웹앱의
+      // generateImprovementSheets 액션에 넘깁니다. 발생일(어제 날짜)과
+      // 시트2 이후 기존 시트 삭제는 개선대책서 웹앱 쪽(서버)에서 처리합니다.
+      // 응답에 건당 시트 하나만 담은 xlsx(base64)가 같이 오므로, 받는
+      // 즉시 건당 하나씩 따로 다운로드합니다(파일명: 오늘날짜(yyMMdd)+제목).
+      function keyPart_(value) {
+        return String(value === null || value === undefined ? "" : value).trim();
+      }
+
+      async function issueImprovementDocuments_() {
+        const receiptStatusUrl = el.dailyReceiptStatusWebappUrl.value.trim();
+        const improvementUrl = el.dailyImprovementWebappUrl.value.trim();
+
+        if (!receiptStatusUrl) {
+          setDailyStatus_("일일접수현황 웹 앱 URL을 먼저 입력하고 저장하세요.", "error");
+          return;
+        }
+        if (!improvementUrl) {
+          setDailyStatus_("개선대책서 웹 앱 URL을 먼저 입력하고 저장하세요.", "error");
+          return;
+        }
+
+        const header = dailyCurrentHeader || [];
+        const receiptIdx = findHeaderIndex_(header, "접수번호");
+        const seqIdx = findHeaderIndex_(header, "순번");
+        const codeIdx = findHeaderIndex_(header, "부품코드");
+        const colorIdx = findHeaderIndex_(header, "색상");
+        const lotIdx = findHeaderIndex_(header, "생산로트");
+        const qtyIdx = findHeaderIndex_(header, "수량");
+        const defectIdx = findHeaderIndex_(header, "하자내역");
+
+        if ([receiptIdx, seqIdx, codeIdx, colorIdx, lotIdx, qtyIdx, defectIdx].indexOf(-1) !== -1) {
+          setDailyStatus_(
+            "회의자료 표에서 필요한 열(접수번호/순번/부품코드/색상/생산로트/수량/하자내역)을 찾지 못했습니다. " +
+            "먼저 \"회의자료\" 보기를 열어주세요.",
+            "error"
+          );
+          return;
+        }
+
+        const checkedPositions = Array.from(dailyCheckedRowPositions).filter(function(pos) {
+          return !dailyIsSummaryRowPos_(pos);
+        });
+
+        if (!checkedPositions.length) {
+          setDailyStatus_("개선대책서를 발행할 건을 먼저 체크하세요.", "error");
+          return;
+        }
+
+        const proceed = window.confirm(
+          "선택한 " + checkedPositions.length + "건으로 개선대책서를 생성합니다.\n" +
+          "이전에 만들어둔 시트2 이후는 모두 지워지고 새로 만들어집니다."
+        );
+        if (!proceed) return;
+
+        const picks = checkedPositions.map(function(pos) {
+          const values = dailyCurrentRows[pos].values;
+          return {
+            receiptNo: values[receiptIdx],
+            seq: values[seqIdx],
+            partCode: values[codeIdx],
+            color: values[colorIdx],
+            lot: values[lotIdx],
+            qty: values[qtyIdx],
+            defect: values[defectIdx]
+          };
+        });
+
+        setDailyStatus_("개선대책서 생성 중...", "");
+        el.dailyIssueImprovementBtn.disabled = true;
+
+        try {
+          const lookupResponse = await fetch(receiptStatusUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "lookupPartNames",
+              keys: picks.map(function(p) {
+                return { receiptNo: p.receiptNo, seq: p.seq, partCode: p.partCode };
+              })
+            })
+          });
+          const lookupData = await lookupResponse.json();
+          if (lookupData.error) throw new Error("일일접수현황: " + lookupData.error);
+          const partNames = lookupData.partNames || {};
+
+          const entries = picks.map(function(p) {
+            const key = [keyPart_(p.receiptNo), keyPart_(p.seq), keyPart_(p.partCode)].join("||");
+            const partName = partNames[key] || "";
+            const title = (keyPart_(p.partCode) + " " + keyPart_(p.defect)).trim();
+
+            return {
+              "제목": title,
+              "제품코드": p.partCode,
+              "부품명": partName,
+              "색상": p.color,
+              "발생수량": p.qty,
+              "LOT NO.": p.lot
+            };
+          });
+
+          const genResponse = await fetch(improvementUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "generateImprovementSheets", entries: entries })
+          });
+          const genData = await genResponse.json();
+          if (genData.error) throw new Error("개선대책서: " + genData.error);
+
+          const createdCount = (genData.createdSheetNames || []).length;
+          const files = genData.files || [];
+
+          files.forEach(function(file, idx) {
+            setTimeout(function() {
+              downloadBase64File_(file.base64, file.fileName);
+            }, idx * 300);
+          });
+
+          setDailyStatus_(
+            "개선대책서 " + createdCount + "건 생성 완료, 엑셀 다운로드 시작: " +
+            (genData.createdSheetNames || []).join(", "),
+            "ok"
+          );
+        } catch (error) {
+          setDailyStatus_("개선대책서 발행 실패: " + error.message, "error");
+        } finally {
+          el.dailyIssueImprovementBtn.disabled = false;
+        }
       }
 
       async function viewDailyMeetingMaterial_() {
@@ -7516,6 +7674,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       el.saveDailyRecoveryAccumulateConfigBtn.addEventListener("click", saveDailyRecoveryAccumulateConfig);
       el.saveDailyServiceShipmentConfigBtn.addEventListener("click", saveDailyServiceShipmentConfig);
       el.saveRecoveryPhotoConfigBtn.addEventListener("click", saveRecoveryPhotoConfig);
+      el.saveDailyImprovementConfigBtn.addEventListener("click", saveDailyImprovementConfig);
       el.dailyServiceShipmentReplaceBtn.addEventListener("click", replaceDailyServiceShipmentData);
       el.dailyServiceShipmentCleanBtn.addEventListener("click", runDailyServiceShipmentClean);
       el.dailyServiceShipmentResultViewBtn.addEventListener("click", function() {
@@ -7839,6 +7998,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       el.dailyMeetingMaterialSaveBtn.addEventListener("click", saveDailyMeetingMaterialEdits);
       el.dailyMeetingMaterialDeleteBtn.addEventListener("click", deleteDailyMeetingMaterialCheckedRows);
       el.dailyMeetingMaterialDownloadBtn.addEventListener("click", downloadMeetingMaterialExcel);
+      el.dailyIssueImprovementBtn.addEventListener("click", issueImprovementDocuments_);
       el.dailyReceiptAccumulateBtn.addEventListener("click", accumulateDailyReceiptData);
       el.dailyReceiptConnectBtn.addEventListener("click", function() {
         openConnectedSpreadsheet_(el.dailyReceiptWebappUrl.value, el.dailyStatusLine, "접수데이터");
@@ -7946,6 +8106,9 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       });
       el.openRecoveryPhotoConfigBtn.addEventListener("click", function() {
         openConnectedSpreadsheet_(el.recoveryPhotoWebappUrl.value, el.dailyPageStatusLine, "회수사진");
+      });
+      el.openDailyImprovementConfigBtn.addEventListener("click", function() {
+        openConnectedSpreadsheet_(el.dailyImprovementWebappUrl.value, el.dailyPageStatusLine, "개선대책서");
       });
       el.openConfigBtn.addEventListener("click", function() {
         openConnectedSpreadsheet_(el.webappUrl.value, el.statusLine, "주간 정리파일");
