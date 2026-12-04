@@ -737,6 +737,7 @@
         <button type="button" id="dailyReceiptStatusCheckAddedBtn">추가건 확인</button>
         <button type="button" id="dailyMeetingMaterialViewBtn">회의자료</button>
         <button type="button" id="dailyPackagingDateCheckToggleBtn">포장일자확인</button>
+        <button type="button" id="dailyImprovementHistoryViewBtn">개선대책서</button>
       </div>
 
       <div id="dailyRecoveryStatusActions" class="toolbar factory-actions">
@@ -763,6 +764,14 @@
         <button type="button" id="dailyPackagingDateCheckMeetingBtn">포장일확인(회의자료)</button>
         <button id="dailyPackagingDownloadBtn">포장일엑셀다운로드</button>
       </div>
+
+      <div id="dailyImprovementHistoryActions" class="added-entries-tabs">
+        <button type="button" id="dailyImprovementHistoryRefreshBtn">새로고침</button>
+        <span class="tabs-spacer"></span>
+        <button type="button" id="dailyImprovementHistoryDeleteBtn" class="warning">삭제</button>
+        <button type="button" id="dailyImprovementHistorySaveBtn">저장</button>
+      </div>
+      <input id="dailyImprovementHistoryImageInput" type="file" accept="image/*" hidden />
 
       <div id="dailyStatusLine" class="status-line"></div>
 
@@ -1558,6 +1567,12 @@
         dailyMoveToSavedBtn: document.getElementById("dailyMoveToSavedBtn"),
         dailyPackagingDateCheckToggleBtn: document.getElementById("dailyPackagingDateCheckToggleBtn"),
         dailyPackagingActions: document.getElementById("dailyPackagingActions"),
+        dailyImprovementHistoryViewBtn: document.getElementById("dailyImprovementHistoryViewBtn"),
+        dailyImprovementHistoryActions: document.getElementById("dailyImprovementHistoryActions"),
+        dailyImprovementHistoryRefreshBtn: document.getElementById("dailyImprovementHistoryRefreshBtn"),
+        dailyImprovementHistorySaveBtn: document.getElementById("dailyImprovementHistorySaveBtn"),
+        dailyImprovementHistoryDeleteBtn: document.getElementById("dailyImprovementHistoryDeleteBtn"),
+        dailyImprovementHistoryImageInput: document.getElementById("dailyImprovementHistoryImageInput"),
         dailyPackagingReplaceBtn: document.getElementById("dailyPackagingReplaceBtn"),
         dailyPackagingDateCheckBtn: document.getElementById("dailyPackagingDateCheckBtn"),
         dailyPackagingDateCheckMeetingBtn: document.getElementById("dailyPackagingDateCheckMeetingBtn"),
@@ -2493,6 +2508,11 @@
         // row.highlight 기준 — isEarlyProductionTime_ 참고)
         const productionDateColIndex = findHeaderIndex_(header, "생산일");
 
+        // "개선대책서" 표(발행이력)의 "이미지" 칸은 다른 표에는 없는
+        // 열 이름이라, 이 표를 보고 있을 때만 -1이 아니게 되어 아래에서
+        // 썸네일+"추가" 버튼 위젯으로 바뀝니다(buildImprovementHistoryImageCell_).
+        const improvementImageColIndex = findHeaderIndex_(header, "이미지");
+
         // 회의자료 표에서 금액 칸을 고치면 그 행의 일일합계(금액+패널티)와
         // 맨 아래 일일합계 요약행(금액/패널티/일일합계 합계)도 바로 같이
         // 바뀌어 보이게 하기 위한 열 위치(회의자료가 아닌 다른 표에는
@@ -2653,6 +2673,12 @@
 
             if (colIndex === productionDateColIndex && row.highlight) {
               td.style.backgroundColor = "yellow";
+            }
+
+            if (colIndex === improvementImageColIndex && !isSummaryRow) {
+              td.textContent = "";
+              td.contentEditable = "false";
+              td.appendChild(buildImprovementHistoryImageCell_(row));
             }
 
             if (colIndex === accessionColIndex && requirementColIndex !== -1) {
@@ -3709,6 +3735,10 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       // 시트2 이후 기존 시트 삭제는 개선대책서 웹앱 쪽(서버)에서 처리합니다.
       // 응답에 건당 시트 하나만 담은 xlsx(base64)가 같이 오므로, 받는
       // 즉시 건당 하나씩 따로 다운로드합니다(파일명: 오늘날짜(yyMMdd)+제목).
+      // 체크한 행의 접수일자~하자내역 전체도 "발행이력" 시트에 한 줄씩
+      // 그대로 스냅샷으로 남기므로(개선대책서 웹앱의 generateImprovementSheets
+      // 참고), entries에는 시트1 템플릿 채우기용 라벨과 발행이력 로그용
+      // 열을 모두 같이 담아 보냅니다.
       function keyPart_(value) {
         return String(value === null || value === undefined ? "" : value).trim();
       }
@@ -3727,18 +3757,28 @@ A/S자재 입고설정에서 조회하시면 됩니다.
         }
 
         const header = dailyCurrentHeader || [];
+        const dateIdx = findHeaderIndex_(header, "접수일자");
+        const numberIdx = findHeaderIndex_(header, "번호");
+        const categoryIdx = findHeaderIndex_(header, "구분");
         const receiptIdx = findHeaderIndex_(header, "접수번호");
         const seqIdx = findHeaderIndex_(header, "순번");
         const codeIdx = findHeaderIndex_(header, "부품코드");
         const colorIdx = findHeaderIndex_(header, "색상");
         const lotIdx = findHeaderIndex_(header, "생산로트");
+        const customerIdx = findHeaderIndex_(header, "고객명");
+        const causeIdx = findHeaderIndex_(header, "원인처");
+        const packIdx = findHeaderIndex_(header, "포장처");
+        const typeIdx = findHeaderIndex_(header, "유형");
         const qtyIdx = findHeaderIndex_(header, "수량");
         const defectIdx = findHeaderIndex_(header, "하자내역");
 
-        if ([receiptIdx, seqIdx, codeIdx, colorIdx, lotIdx, qtyIdx, defectIdx].indexOf(-1) !== -1) {
+        if ([
+          dateIdx, numberIdx, categoryIdx, receiptIdx, seqIdx, codeIdx, colorIdx,
+          lotIdx, customerIdx, causeIdx, packIdx, typeIdx, qtyIdx, defectIdx
+        ].indexOf(-1) !== -1) {
           setDailyStatus_(
-            "회의자료 표에서 필요한 열(접수번호/순번/부품코드/색상/생산로트/수량/하자내역)을 찾지 못했습니다. " +
-            "먼저 \"회의자료\" 보기를 열어주세요.",
+            "회의자료 표에서 필요한 열(접수일자/번호/구분/접수번호/순번/부품코드/색상/생산로트/" +
+            "고객명/원인처/포장처/유형/수량/하자내역)을 찾지 못했습니다. 먼저 \"회의자료\" 보기를 열어주세요.",
             "error"
           );
           return;
@@ -3762,11 +3802,18 @@ A/S자재 입고설정에서 조회하시면 됩니다.
         const picks = checkedPositions.map(function(pos) {
           const values = dailyCurrentRows[pos].values;
           return {
+            date: values[dateIdx],
+            number: values[numberIdx],
+            category: values[categoryIdx],
             receiptNo: values[receiptIdx],
             seq: values[seqIdx],
             partCode: values[codeIdx],
             color: values[colorIdx],
             lot: values[lotIdx],
+            customer: values[customerIdx],
+            cause: values[causeIdx],
+            pack: values[packIdx],
+            type: values[typeIdx],
             qty: values[qtyIdx],
             defect: values[defectIdx]
           };
@@ -3796,12 +3843,26 @@ A/S자재 입고설정에서 조회하시면 됩니다.
             const title = (keyPart_(p.partCode) + " " + keyPart_(p.defect)).trim();
 
             return {
+              // 시트1 템플릿 라벨 채우기용
               "제목": title,
               "제품코드": p.partCode,
               "부품명": partName,
               "색상": p.color,
               "발생수량": p.qty,
-              "LOT NO.": p.lot
+              "LOT NO.": p.lot,
+              // "발행이력" 로그용(회의자료 접수일자~하자내역 스냅샷)
+              "접수일자": p.date,
+              "번호": p.number,
+              "구분": p.category,
+              "접수번호": p.receiptNo,
+              "순번": p.seq,
+              "부품코드": p.partCode,
+              "생산로트": p.lot,
+              "고객명": p.customer,
+              "원인처": p.cause,
+              "포장처": p.pack,
+              "유형": p.type,
+              "하자내역": p.defect
             };
           });
 
@@ -3831,6 +3892,412 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           setDailyStatus_("개선대책서 발행 실패: " + error.message, "error");
         } finally {
           el.dailyIssueImprovementBtn.disabled = false;
+        }
+      }
+
+      // "개선대책서" 버튼 — 개선대책서발행 때마다 쌓이는 "발행이력" 시트를
+      // 그대로 보여줍니다(시트2 이후와 달리 다시 눌러도 지워지지 않고
+      // 계속 누적됨). 최신 건이 위로 오도록 받은 행을 뒤집어서 보여줍니다.
+      const IMPROVEMENT_HISTORY_SHEET_NAME = "발행이력";
+
+      async function viewImprovementHistory_() {
+        const url = el.dailyImprovementWebappUrl.value.trim();
+
+        if (!url) {
+          setDailyStatus_("개선대책서 웹 앱 URL을 먼저 입력하고 저장하세요.", "error");
+          return;
+        }
+
+        setDailyStatus_(IMPROVEMENT_HISTORY_SHEET_NAME + " 불러오는 중...", "");
+
+        try {
+          const requestUrl = url + (url.includes("?") ? "&" : "?") +
+            "action=read&sheet=" + encodeURIComponent(IMPROVEMENT_HISTORY_SHEET_NAME);
+          const response = await fetch(requestUrl);
+          const data = await response.json();
+          if (data.error) throw new Error(data.error);
+
+          const rows = (data.rows || []).slice().reverse();
+          renderDailyTable_(data.header || [], rows, {
+            checkable: true,
+            editable: true,
+            nonEditableColumnLabels: ["완결구분", "이미지"]
+          });
+          setDailyStatus_(IMPROVEMENT_HISTORY_SHEET_NAME + " " + rows.length + "건 불러왔습니다.", "ok");
+        } catch (error) {
+          resetDailyTableView_();
+          setDailyStatus_(IMPROVEMENT_HISTORY_SHEET_NAME + " 불러오기 실패: " + error.message, "error");
+        }
+      }
+
+      // "개선대책서" 표의 "저장" 버튼 — 회의자료 저장(saveDailyMeetingMaterialEdits)과
+      // 같은 방식으로, 고친 행만 골라 일반 "save" 액션으로 보냅니다.
+      // 완결구분/이미지는 편집 불가 칸이라 사람이 직접 고치는 일이 없고,
+      // 서버가 업로드/삭제 때 바로 그 자리에서 바꾸는 값이라 저장 흐름과는
+      // 무관합니다.
+      async function saveImprovementHistoryEdits() {
+        const url = el.dailyImprovementWebappUrl.value.trim();
+
+        if (!url) {
+          setDailyStatus_("개선대책서 웹 앱 URL을 먼저 입력하고 저장하세요.", "error");
+          return;
+        }
+
+        const dirtyRows = dailyCurrentRows.filter(isDailyRowDirty_);
+
+        if (!dirtyRows.length) {
+          setDailyStatus_("변경된 내용이 없습니다.", "error");
+          return;
+        }
+
+        setDailyStatus_("저장 중...", "");
+        el.dailyImprovementHistorySaveBtn.disabled = true;
+
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "save",
+              sheet: IMPROVEMENT_HISTORY_SHEET_NAME,
+              rows: dirtyRows.map(function(row) {
+                return { rowIndex: row.rowIndex, loaded: row.loaded, values: row.values };
+              })
+            })
+          });
+          const data = await response.json();
+          if (data.error) throw new Error(data.error);
+
+          const rows = (data.rows || []).slice().reverse();
+          renderDailyTable_(data.header || [], rows, {
+            checkable: true,
+            editable: true,
+            nonEditableColumnLabels: ["완결구분", "이미지"]
+          });
+
+          const conflictCount = (data.conflicts || []).length;
+          const message = data.updatedCount + "건 저장했습니다." +
+            (conflictCount ? " (" + conflictCount + "건은 그 사이 다른 곳에서 바뀌어 충돌 — 덮어쓰지 않음)" : "");
+          setDailyStatus_(message, conflictCount ? "error" : "ok");
+        } catch (error) {
+          setDailyStatus_("저장 실패: " + error.message, "error");
+        } finally {
+          el.dailyImprovementHistorySaveBtn.disabled = false;
+        }
+      }
+
+      // "개선대책서" 표의 "삭제" 버튼 — 체크한 행을 "발행이력" 시트에서
+      // 지웁니다(deleteDailyMeetingMaterialCheckedRows와 같은 방식). 행에
+      // 사진이 붙어있으면 서버가 그 드라이브 파일도 같이 휴지통으로 보냅니다.
+      async function deleteImprovementHistoryCheckedRows() {
+        const url = el.dailyImprovementWebappUrl.value.trim();
+
+        if (!url) {
+          setDailyStatus_("개선대책서 웹 앱 URL을 먼저 입력하고 저장하세요.", "error");
+          return;
+        }
+
+        const checkedPositions = Array.from(dailyCheckedRowPositions);
+        const checkedRowIndexes = checkedPositions.map(function(pos) { return dailyCurrentRows[pos].rowIndex; });
+
+        if (!checkedRowIndexes.length) {
+          setDailyStatus_("삭제할 항목을 체크하세요.", "error");
+          return;
+        }
+
+        if (!window.confirm(
+          "선택한 " + checkedRowIndexes.length + "건을 발행이력에서 삭제하시겠습니까?\n" +
+          "등록된 사진이 있으면 같이 지워집니다."
+        )) return;
+
+        setDailyStatus_("삭제 중...", "");
+        el.dailyImprovementHistoryDeleteBtn.disabled = true;
+
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "deleteImprovementHistoryRows", rowIndexes: checkedRowIndexes })
+          });
+          const data = await response.json();
+          if (data.error) throw new Error(data.error);
+
+          setDailyStatus_(IMPROVEMENT_HISTORY_SHEET_NAME + "에서 " + data.deletedCount + "건 삭제했습니다.", "ok");
+          await viewImprovementHistory_();
+        } catch (error) {
+          setDailyStatus_("삭제 실패: " + error.message, "error");
+        } finally {
+          el.dailyImprovementHistoryDeleteBtn.disabled = false;
+        }
+      }
+
+      // "개선대책서" 표의 "이미지" 칸 — 일반 dailyTable은 모든 칸이 똑같은
+      // 텍스트 칸이라 썸네일+"추가" 버튼을 넣을 수 없어서, redrawDailyTable_
+      // 안에서 이 칸(colIndex === improvementImageColIndex)만 별도로
+      // 이 위젯으로 바꿔 끼웁니다("회수현황" 표의 buildDailyRecoveryStatusImageCell_와
+      // 같은 방식 — Drive 링크 썸네일 변환(dailyRecoveryImageDisplayUrl_),
+      // 파일 선택(dailyPreparePhotoUpload_), 업로드 진행률 표시
+      // (dailyUpdateMediaProgress_ 등)도 그대로 재사용합니다).
+      let pendingImprovementHistoryRowIndex = null;
+
+      function buildImprovementHistoryImageCell_(row) {
+        const wrap = document.createElement("div");
+        wrap.style.display = "flex";
+        wrap.style.alignItems = "center";
+        wrap.style.gap = "6px";
+
+        const imageUrl = String(row.values[row.values.length - 1] || "").trim();
+
+        if (imageUrl) {
+          const thumbBtn = document.createElement("button");
+          thumbBtn.type = "button";
+          thumbBtn.style.cssText = "padding:0;border:0;background:transparent;cursor:pointer;line-height:0;";
+          const thumb = document.createElement("img");
+          thumb.src = dailyRecoveryImageDisplayUrl_(imageUrl);
+          thumb.alt = "이미지";
+          thumb.style.maxHeight = "48px";
+          thumb.style.maxWidth = "64px";
+          thumb.style.objectFit = "cover";
+          thumb.style.borderRadius = "4px";
+          thumbBtn.appendChild(thumb);
+          thumbBtn.addEventListener("click", function() {
+            openImprovementHistoryLightbox_(row);
+          });
+          wrap.appendChild(thumbBtn);
+        }
+
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.textContent = "추가";
+        addBtn.addEventListener("click", function() {
+          pendingImprovementHistoryRowIndex = row.rowIndex;
+          el.dailyImprovementHistoryImageInput.click();
+        });
+        wrap.appendChild(addBtn);
+
+        return wrap;
+      }
+
+      // "추가" 버튼으로 고른 사진을 업로드합니다 — 성공하면 그 행의
+      // 이미지 칸과 완결구분(자동 "완결")을 화면에도 바로 반영합니다.
+      // loaded도 같이 맞춰둬야, 다른 칸을 고쳐서 "저장"을 누를 때 이
+      // 서버발 변경이 "그 사이 다른 곳에서 바뀐 값"으로 오인되어
+      // 충돌 처리되지 않습니다.
+      async function uploadImprovementHistoryImage_(file) {
+        const rowIndex = pendingImprovementHistoryRowIndex;
+        pendingImprovementHistoryRowIndex = null;
+
+        if (!file || !rowIndex) return;
+
+        const url = el.dailyImprovementWebappUrl.value.trim();
+        if (!url) {
+          setDailyStatus_("개선대책서 웹 앱 URL을 먼저 입력하고 저장하세요.", "error");
+          return;
+        }
+
+        setDailyStatus_("사진 업로드 중...", "");
+
+        const startedAt = Date.now();
+        dailyUpdateMediaProgress_("업로드 중", file.name, null, 0);
+        const progressTimer = setInterval(function() {
+          dailyUpdateMediaProgress_("업로드 중", file.name, null, (Date.now() - startedAt) / 1000);
+        }, 1000);
+
+        try {
+          const prepared = await dailyPreparePhotoUpload_(file);
+          const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "uploadImprovementHistoryImage",
+              rowIndex: rowIndex,
+              fileName: prepared.fileName,
+              mimeType: prepared.mimeType,
+              base64: prepared.base64
+            })
+          });
+          const data = await response.json();
+          if (data.error) throw new Error(data.error);
+
+          const targetRow = dailyCurrentRows.find(function(r) { return r.rowIndex === rowIndex; });
+          if (targetRow) {
+            const imageColIdx = findHeaderIndex_(dailyCurrentHeader, "이미지");
+            const statusColIdx = findHeaderIndex_(dailyCurrentHeader, "완결구분");
+            if (imageColIdx !== -1) targetRow.values[imageColIdx] = data.url;
+            if (statusColIdx !== -1) targetRow.values[statusColIdx] = "완결";
+            targetRow.loaded = targetRow.values.slice();
+          }
+          redrawDailyTable_();
+          setDailyStatus_("사진 업로드 완료.", "ok");
+        } catch (error) {
+          setDailyStatus_("사진 업로드 실패: " + error.message, "error");
+        } finally {
+          clearInterval(progressTimer);
+          dailyHideMediaProgress_();
+        }
+      }
+
+      // "개선대책서" 표의 이미지 라이트박스 — "회수현황" 라이트박스
+      // (ensureDailyRecoveryLightbox_ 등)와 같은 모양/조작이지만, 삭제 시
+      // 완결구분도 같이 공란으로 되돌려야 해서 별도 오버레이로 둡니다.
+      let dailyImprovementLightboxRow = null;
+      let dailyImprovementLightboxZoom = 1;
+
+      function dailyImprovementLightboxImageUrl_() {
+        if (!dailyImprovementLightboxRow) return "";
+        return String(dailyImprovementLightboxRow.values[dailyImprovementLightboxRow.values.length - 1] || "");
+      }
+
+      function ensureImprovementHistoryLightbox_() {
+        let overlay = document.getElementById("dailyImprovementHistoryLightbox");
+        if (overlay) return overlay;
+
+        overlay = document.createElement("div");
+        overlay.id = "dailyImprovementHistoryLightbox";
+        overlay.className = "daily-lightbox-overlay";
+        overlay.innerHTML =
+          '<div class="daily-lightbox-header">' +
+            '<div class="daily-lightbox-name">이미지</div>' +
+            '<div class="daily-lightbox-header-actions">' +
+              '<button type="button" class="daily-lightbox-icon-btn daily-lightbox-open-drive">새 창에서 보기</button>' +
+              '<button type="button" class="daily-lightbox-icon-btn daily-lightbox-download">다운로드</button>' +
+              '<button type="button" class="daily-lightbox-icon-btn daily-lightbox-delete">삭제</button>' +
+              '<button type="button" class="daily-lightbox-icon-btn daily-lightbox-close">닫기</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="daily-lightbox-stage">' +
+            '<div class="daily-lightbox-media-wrap"></div>' +
+          '</div>' +
+          '<div class="daily-lightbox-footer">' +
+            '<button type="button" class="daily-lightbox-zoom-out">−</button>' +
+            '<span class="daily-lightbox-zoom-pct">100%</span>' +
+            '<button type="button" class="daily-lightbox-zoom-in">+</button>' +
+          '</div>';
+        document.body.appendChild(overlay);
+
+        overlay.addEventListener("click", function(event) {
+          if (event.target === overlay) closeImprovementHistoryLightbox_();
+        });
+        overlay.querySelector(".daily-lightbox-close").addEventListener("click", closeImprovementHistoryLightbox_);
+        overlay.querySelector(".daily-lightbox-zoom-out").addEventListener("click", function() { zoomImprovementHistoryLightbox_(-1); });
+        overlay.querySelector(".daily-lightbox-zoom-in").addEventListener("click", function() { zoomImprovementHistoryLightbox_(1); });
+        overlay.querySelector(".daily-lightbox-open-drive").addEventListener("click", function() {
+          const url = dailyImprovementLightboxImageUrl_();
+          if (url) window.open(url, "_blank");
+        });
+        overlay.querySelector(".daily-lightbox-download").addEventListener("click", function() {
+          const url = dailyImprovementLightboxImageUrl_();
+          if (url) downloadDailyRecoveryLightboxImage_(url);
+        });
+        overlay.querySelector(".daily-lightbox-delete").addEventListener("click", deleteImprovementHistoryImage_);
+        document.addEventListener("keydown", function(event) {
+          if (!overlay.classList.contains("open")) return;
+          if (event.key === "Escape") closeImprovementHistoryLightbox_();
+        });
+
+        overlay.querySelector(".daily-lightbox-stage").addEventListener("wheel", function(event) {
+          event.preventDefault();
+          zoomImprovementHistoryLightbox_(event.deltaY < 0 ? 1 : -1);
+        }, { passive: false });
+
+        const mediaWrap = overlay.querySelector(".daily-lightbox-media-wrap");
+        let dragState = null;
+        mediaWrap.addEventListener("mousedown", function(event) {
+          if (dailyImprovementLightboxZoom <= 1) return;
+          event.preventDefault();
+          dragState = { x: event.clientX, y: event.clientY, left: mediaWrap.scrollLeft, top: mediaWrap.scrollTop };
+          mediaWrap.classList.add("dragging");
+        });
+        document.addEventListener("mousemove", function(event) {
+          if (!dragState) return;
+          mediaWrap.scrollLeft = dragState.left - (event.clientX - dragState.x);
+          mediaWrap.scrollTop = dragState.top - (event.clientY - dragState.y);
+        });
+        document.addEventListener("mouseup", function() {
+          if (!dragState) return;
+          dragState = null;
+          mediaWrap.classList.remove("dragging");
+        });
+
+        return overlay;
+      }
+
+      function openImprovementHistoryLightbox_(row) {
+        dailyImprovementLightboxRow = row;
+        dailyImprovementLightboxZoom = 1;
+
+        const overlay = ensureImprovementHistoryLightbox_();
+        const mediaWrap = overlay.querySelector(".daily-lightbox-media-wrap");
+        mediaWrap.innerHTML = "";
+
+        const img = document.createElement("img");
+        img.className = "daily-lightbox-media";
+        img.src = dailyRecoveryImageDisplayUrl_(dailyImprovementLightboxImageUrl_());
+        img.alt = "이미지";
+        mediaWrap.appendChild(img);
+
+        applyImprovementHistoryLightboxZoom_();
+        overlay.classList.add("open");
+      }
+
+      function closeImprovementHistoryLightbox_() {
+        const overlay = document.getElementById("dailyImprovementHistoryLightbox");
+        if (!overlay) return;
+        overlay.classList.remove("open");
+        const mediaWrap = overlay.querySelector(".daily-lightbox-media-wrap");
+        if (mediaWrap) mediaWrap.innerHTML = "";
+        dailyImprovementLightboxRow = null;
+      }
+
+      function zoomImprovementHistoryLightbox_(dir) {
+        dailyImprovementLightboxZoom = Math.min(3, Math.max(1, dailyImprovementLightboxZoom + dir * 0.25));
+        applyImprovementHistoryLightboxZoom_();
+      }
+
+      function applyImprovementHistoryLightboxZoom_() {
+        const overlay = document.getElementById("dailyImprovementHistoryLightbox");
+        if (!overlay) return;
+        const media = overlay.querySelector(".daily-lightbox-media");
+        if (media) media.style.transform = "scale(" + dailyImprovementLightboxZoom + ")";
+        const pct = overlay.querySelector(".daily-lightbox-zoom-pct");
+        if (pct) pct.textContent = Math.round(dailyImprovementLightboxZoom * 100) + "%";
+        const mediaWrap = overlay.querySelector(".daily-lightbox-media-wrap");
+        if (mediaWrap) mediaWrap.classList.toggle("zoomable", dailyImprovementLightboxZoom > 1);
+      }
+
+      async function deleteImprovementHistoryImage_() {
+        const row = dailyImprovementLightboxRow;
+        if (!row) return;
+        if (!confirm("등록한 이미지를 삭제할까요? 완결구분도 다시 공란으로 바뀝니다.")) return;
+
+        const url = el.dailyImprovementWebappUrl.value.trim();
+        if (!url) {
+          setDailyStatus_("개선대책서 웹 앱 URL을 먼저 입력하고 저장하세요.", "error");
+          return;
+        }
+
+        setDailyStatus_("이미지 삭제 중...", "");
+
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "deleteImprovementHistoryImage", rowIndex: row.rowIndex })
+          });
+          const data = await response.json();
+          if (data.error) throw new Error(data.error);
+
+          const imageColIdx = findHeaderIndex_(dailyCurrentHeader, "이미지");
+          const statusColIdx = findHeaderIndex_(dailyCurrentHeader, "완결구분");
+          if (imageColIdx !== -1) row.values[imageColIdx] = "";
+          if (statusColIdx !== -1) row.values[statusColIdx] = "";
+          row.loaded = row.values.slice();
+
+          closeImprovementHistoryLightbox_();
+          redrawDailyTable_();
+          setDailyStatus_("이미지를 삭제했습니다.", "ok");
+        } catch (error) {
+          setDailyStatus_("이미지 삭제 실패: " + error.message, "error");
         }
       }
 
@@ -7829,11 +8296,13 @@ A/S자재 입고설정에서 조회하시면 됩니다.
         const isActive = el.dailyReceiptStatusToggleBtn.classList.toggle("active");
         el.dailyReceiptStatusActions.classList.toggle("visible", isActive);
 
-        // 포장일자확인은 이 탭 안의 하위 보기라, 탭을 켜거나(다른 하위
-        // 보기가 남아있지 않게) 끄거나(하위 보기가 부모 없이 떠 있지
-        // 않게) 항상 같이 꺼줍니다.
+        // 포장일자확인/개선대책서는 이 탭 안의 하위 보기라, 탭을
+        // 켜거나(다른 하위 보기가 남아있지 않게) 끄거나(하위 보기가
+        // 부모 없이 떠 있지 않게) 항상 같이 꺼줍니다.
         el.dailyPackagingDateCheckToggleBtn.classList.remove("active");
         el.dailyPackagingActions.classList.remove("visible");
+        el.dailyImprovementHistoryViewBtn.classList.remove("active");
+        el.dailyImprovementHistoryActions.classList.remove("visible");
 
         if (isActive) {
           el.dailyRecoveryStatusToggleBtn.classList.remove("active");
@@ -7856,6 +8325,8 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           el.dailyReceiptStatusActions.classList.remove("visible");
           el.dailyPackagingDateCheckToggleBtn.classList.remove("active");
           el.dailyPackagingActions.classList.remove("visible");
+          el.dailyImprovementHistoryViewBtn.classList.remove("active");
+          el.dailyImprovementHistoryActions.classList.remove("visible");
           el.dailyServiceShipmentToggleBtn.classList.remove("active");
           el.dailyServiceShipmentActions.classList.remove("visible");
         }
@@ -7876,6 +8347,8 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           el.dailyRecoveryStatusActions.classList.remove("visible");
           el.dailyPackagingDateCheckToggleBtn.classList.remove("active");
           el.dailyPackagingActions.classList.remove("visible");
+          el.dailyImprovementHistoryViewBtn.classList.remove("active");
+          el.dailyImprovementHistoryActions.classList.remove("visible");
         }
 
         resetDailyTableView_();
@@ -7972,6 +8445,8 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           el.dailyMeetingMaterialTopActions.classList.remove("visible");
           el.dailyPackagingDateCheckToggleBtn.classList.remove("active");
           el.dailyPackagingActions.classList.remove("visible");
+          el.dailyImprovementHistoryViewBtn.classList.remove("active");
+          el.dailyImprovementHistoryActions.classList.remove("visible");
 
           const activeTab = el.dailyAddedEntriesTabs.querySelector("button[data-sheet].active");
           const tabToLoad = activeTab || el.dailyAddedEntriesTabs.querySelector("button[data-sheet]");
@@ -7990,6 +8465,8 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           el.dailyAddedEntriesTabs.classList.remove("visible");
           el.dailyPackagingDateCheckToggleBtn.classList.remove("active");
           el.dailyPackagingActions.classList.remove("visible");
+          el.dailyImprovementHistoryViewBtn.classList.remove("active");
+          el.dailyImprovementHistoryActions.classList.remove("visible");
           await viewDailyMeetingMaterial_();
         }
       });
@@ -8042,9 +8519,38 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           el.dailyMeetingMaterialViewBtn.classList.remove("active");
           el.dailyMeetingMaterialActions.classList.remove("visible");
           el.dailyMeetingMaterialTopActions.classList.remove("visible");
+          el.dailyImprovementHistoryViewBtn.classList.remove("active");
+          el.dailyImprovementHistoryActions.classList.remove("visible");
         }
 
         resetDailyTableView_();
+      });
+
+      el.dailyImprovementHistoryViewBtn.addEventListener("click", async function() {
+        const isActive = el.dailyImprovementHistoryViewBtn.classList.toggle("active");
+        el.dailyImprovementHistoryActions.classList.toggle("visible", isActive);
+
+        if (isActive) {
+          el.dailyReceiptStatusCheckAddedBtn.classList.remove("active");
+          el.dailyCheckAddedConfirmRow.classList.remove("visible");
+          el.dailyAddedEntriesTabs.classList.remove("visible");
+          el.dailyMeetingMaterialViewBtn.classList.remove("active");
+          el.dailyMeetingMaterialActions.classList.remove("visible");
+          el.dailyMeetingMaterialTopActions.classList.remove("visible");
+          el.dailyPackagingDateCheckToggleBtn.classList.remove("active");
+          el.dailyPackagingActions.classList.remove("visible");
+        }
+
+        resetDailyTableView_();
+        if (isActive) await viewImprovementHistory_();
+      });
+      el.dailyImprovementHistoryRefreshBtn.addEventListener("click", viewImprovementHistory_);
+      el.dailyImprovementHistorySaveBtn.addEventListener("click", saveImprovementHistoryEdits);
+      el.dailyImprovementHistoryDeleteBtn.addEventListener("click", deleteImprovementHistoryCheckedRows);
+      el.dailyImprovementHistoryImageInput.addEventListener("change", function(event) {
+        const file = event.target.files && event.target.files[0];
+        event.target.value = "";
+        uploadImprovementHistoryImage_(file);
       });
 
       el.monthlyClosingCarryOverBtn.addEventListener("click", carryOverPreviousMonth);

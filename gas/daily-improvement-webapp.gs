@@ -36,15 +36,29 @@
  *   xlsx로 내보내 base64로 반환합니다(범용 백업용, 화면 버튼과는
  *   아직 연결되어 있지 않음).
  * - doPost action="generateImprovementSheets": "일일접수현황" 대시보드의
- *   "개선대책서발행" 버튼 액션. entries(건당 하나씩, 라벨→값 객체 배열)를
- *   받아 "시트1"(원본 서식)은 그대로 두고 그 전에 만든 "시트2" 이후는
+ *   "개선대책서발행" 버튼 액션. entries(건당 하나씩 객체 배열, 시트1
+ *   템플릿용 라벨과 발행이력 로그용 열을 모두 같이 담고 있음)를 받아
+ *   "시트1"(원본 서식)은 그대로 두고 그 전에 만든 "시트2" 이후는
  *   모두 지운 뒤, entries 순서대로 "시트1"을 복사해 "시트2", "시트3"...
  *   을 만들고 각 라벨 칸(제목/제품코드/부품명/색상/발생일/발생수량/
  *   LOT NO.) 바로 오른쪽에 값을 채웁니다(generateImprovementSheetsAction_
  *   참고). "발생일"은 매번 "어제" 날짜로 서버에서 자동으로 채웁니다.
  *   만든 시트마다 그 시트 하나만 담은 xlsx를 base64로 같이 반환합니다
  *   (파일명은 "오늘날짜(yyMMdd)+제목.xlsx" — 화면이 받는 즉시 건당
- *   하나씩 따로 다운로드합니다).
+ *   하나씩 따로 다운로드합니다). 건마다 "발행이력" 시트에도 한 줄씩
+ *   누적 기록합니다(시트2 이후와 달리 다음 실행 때도 지워지지 않음) —
+ *   앞 13개 열(접수일자~하자내역)은 "회의자료"와 같은 이름/순서의
+ *   스냅샷이고, 뒤에 완결구분/이미지 열이 더 있습니다. 대시보드
+ *   "일일접수현황" > "개선대책서" 버튼이 doGet action="read"&
+ *   sheet="발행이력"로 이 누적 이력을 그대로 읽어 보여줍니다(별도
+ *   액션 없이 기존 읽기 액션을 그대로 재사용).
+ * - doPost action="uploadImprovementHistoryImage": 발행이력 표의 "추가"
+ *   버튼 — 사진을 드라이브에 올리고 그 행의 이미지 열에 링크를 쓰고,
+ *   완결구분을 자동으로 "완결"로 바꿉니다.
+ * - doPost action="deleteImprovementHistoryImage": 발행이력 표 라이트박스의
+ *   "삭제" 버튼 — 이미지 열을 비우고 완결구분도 다시 공란으로 되돌립니다.
+ * - doPost action="deleteImprovementHistoryRows": 발행이력 표의 "삭제"
+ *   버튼 — 체크한 행들을 지웁니다(rowIndexes 배열).
  *
  * 배포 방법
  * ------------------------------------------------------------
@@ -133,6 +147,18 @@ function doPost(e) {
       return jsonOutput_(generateImprovementSheetsAction_(body.entries || []));
     }
 
+    if (action === "uploadImprovementHistoryImage") {
+      return jsonOutput_(uploadImprovementHistoryImageAction_(body));
+    }
+
+    if (action === "deleteImprovementHistoryImage") {
+      return jsonOutput_(deleteImprovementHistoryImageAction_(body));
+    }
+
+    if (action === "deleteImprovementHistoryRows") {
+      return jsonOutput_(deleteImprovementHistoryRowsAction_(body.rowIndexes || []));
+    }
+
     return jsonOutput_({ error: "알 수 없는 action입니다: " + action });
   } catch (error) {
     return jsonOutput_({ error: error.message });
@@ -144,6 +170,22 @@ function doPost(e) {
 // 절대 지우거나 고치지 않고, 매번 이 시트를 복사해서 "시트2", "시트3"...
 // 을 새로 만듭니다.
 const IMPROVEMENT_TEMPLATE_SHEET_NAME = "시트1";
+
+// 발행 이력을 쌓아두는 시트 — "시트2" 이후와 달리 누를 때마다 지워지지
+// 않고 계속 누적됩니다(대시보드 "일일접수현황" > "개선대책서" 버튼이
+// 이 시트를 그대로 읽어 보여줍니다). 앞 13개 열(접수일자~하자내역)은
+// "회의자료" 시트와 같은 이름/순서 — 발행 당시 그 행의 스냅샷입니다.
+// "완결구분"/"이미지"는 발행 후 대시보드에서 직접 관리하는 열로,
+// uploadImprovementHistoryImageAction_/deleteImprovementHistoryImageAction_
+// 참고.
+const IMPROVEMENT_HISTORY_SHEET_NAME = "발행이력";
+const IMPROVEMENT_HISTORY_HEADER = [
+  "접수일자", "번호", "구분", "접수번호", "순번", "부품코드", "색상",
+  "생산로트", "고객명", "원인처", "포장처", "유형", "하자내역",
+  "완결구분", "이미지"
+];
+const IMPROVEMENT_HISTORY_IMAGE_COLUMN = IMPROVEMENT_HISTORY_HEADER.indexOf("이미지") + 1;
+const IMPROVEMENT_HISTORY_STATUS_COLUMN = IMPROVEMENT_HISTORY_HEADER.indexOf("완결구분") + 1;
 
 /**************************************************************
  * "개선대책서발행" 버튼 액션. entries는 라벨(제목/제품코드/부품명/색상/
@@ -162,6 +204,10 @@ const IMPROVEMENT_TEMPLATE_SHEET_NAME = "시트1";
  *
  * 시트를 다 채운 뒤, 시트마다 그 시트 하나만 담은 xlsx를 base64로
  * 만들어 files에 같이 담아 반환합니다(화면에서 건당 개별 다운로드용).
+ *
+ * 시트2 이후는 다음 실행 때 지워지지만, 건마다 "발행이력" 시트에는
+ * 한 줄씩 그대로 쌓아둡니다(appendImprovementHistoryRows_ 참고) —
+ * 대시보드 "개선대책서" 버튼이 이 누적 이력을 보여줍니다.
  **************************************************************/
 function generateImprovementSheetsAction_(entries) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -183,16 +229,29 @@ function generateImprovementSheetsAction_(entries) {
 
   const createdSheetNames = [];
   const files = [];
+  const historyRows = [];
 
   entries.forEach(function(entry, idx) {
     const newSheet = templateSheet.copyTo(ss);
     const sheetName = "시트" + (idx + 2);
     newSheet.setName(sheetName);
 
-    const valuesByLabel = Object.assign({ "발생일": yesterdayText }, entry);
+    // 시트1 템플릿 라벨 채우기는 이 6개 라벨로만 한정합니다("접수일자",
+    // "구분", "유형" 같은 범용 단어는 entry에 발행이력 로그용으로도
+    // 들어있어서, entry 전체를 라벨 후보로 쓰면 시트1에 우연히 같은
+    // 이름의 칸이 있을 때 엉뚱하게 덮어쓸 수 있습니다).
+    const templateValuesByLabel = {
+      "발생일": yesterdayText,
+      "제목": entry["제목"],
+      "제품코드": entry["제품코드"],
+      "부품명": entry["부품명"],
+      "색상": entry["색상"],
+      "발생수량": entry["발생수량"],
+      "LOT NO.": entry["LOT NO."]
+    };
 
-    Object.keys(valuesByLabel).forEach(function(label) {
-      const value = valuesByLabel[label];
+    Object.keys(templateValuesByLabel).forEach(function(label) {
+      const value = templateValuesByLabel[label];
       if (value === undefined || value === null || value === "") return;
 
       const valueCell = findLabelValueCell_(newSheet, label);
@@ -201,15 +260,222 @@ function generateImprovementSheetsAction_(entries) {
 
     createdSheetNames.push(sheetName);
 
-    const fileName = sanitizeFileNamePart_(todayCode + String(entry["제목"] || sheetName)) + ".xlsx";
+    const fileName = sanitizeFileNamePart_(todayCode + " " + String(entry["제목"] || sheetName)) + ".xlsx";
     files.push({
       sheetName: sheetName,
       fileName: fileName,
       base64: exportSingleSheetAsXlsxBase64_(newSheet)
     });
+
+    historyRows.push([
+      entry["접수일자"] || "",
+      entry["번호"] || "",
+      entry["구분"] || "",
+      entry["접수번호"] || "",
+      padSequenceValue_(entry["순번"] || ""),
+      entry["부품코드"] || "",
+      entry["색상"] || "",
+      entry["생산로트"] || "",
+      entry["고객명"] || "",
+      entry["원인처"] || "",
+      entry["포장처"] || "",
+      entry["유형"] || "",
+      entry["하자내역"] || "",
+      "", // 완결구분 — 사진을 추가하기 전까지는 공란
+      ""  // 이미지 — 사진을 추가하기 전까지는 공란
+    ]);
   });
 
+  appendImprovementHistoryRows_(historyRows);
+
   return { ok: true, createdSheetNames: createdSheetNames, files: files };
+}
+
+
+/**************************************************************
+ * "발행이력" 시트에 건당 한 줄씩 추가합니다(없으면 헤더와 함께 새로
+ * 만듭니다). 이 시트는 "개선대책서발행"을 다시 눌러도 지워지지 않고
+ * 계속 쌓입니다 — 시트2 이후(매번 새로 만드는 결과물)와는 다른,
+ * 누적 발행 이력 전용 시트입니다.
+ *
+ * 접수일자/접수번호/순번은 "01"이나 "2026-12-04"처럼 보이는 값이
+ * 날짜/숫자로 바뀌지 않도록, 값을 쓰기 전에 텍스트 서식으로 먼저
+ * 고정해둡니다(daily-receipt-status-webapp.gs의 회의자료 저장 로직과
+ * 같은 이유 — setValues()에 문자열을 넘겨도 셀 서식이 일반(General)
+ * 이면 시트가 다시 날짜/숫자로 바꿔버립니다).
+ **************************************************************/
+function appendImprovementHistoryRows_(rows) {
+  if (!rows.length) return;
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(IMPROVEMENT_HISTORY_SHEET_NAME);
+
+  if (!sheet) {
+    sheet = ss.insertSheet(IMPROVEMENT_HISTORY_SHEET_NAME);
+    sheet.appendRow(IMPROVEMENT_HISTORY_HEADER);
+  }
+
+  const startRow = sheet.getLastRow() + 1;
+  const textFormatColumns = ["접수일자", "접수번호", "순번"];
+
+  textFormatColumns.forEach(function(label) {
+    const colIndex = IMPROVEMENT_HISTORY_HEADER.indexOf(label) + 1;
+    sheet.getRange(startRow, colIndex, rows.length, 1).setNumberFormat("@");
+  });
+
+  sheet.getRange(startRow, 1, rows.length, IMPROVEMENT_HISTORY_HEADER.length).setValues(rows);
+}
+
+
+/**************************************************************
+ * "개선대책서" 버튼(발행이력 표)의 "추가" 버튼 — 고른 사진 파일을
+ * 드라이브 폴더("개선대책서_사진첨부", 없으면 자동 생성)에 저장하고
+ * "링크 있는 사람 모두 보기"로 공유한 뒤, 그 링크를 "발행이력" 시트의
+ * 이미지 열에 바로 씁니다. 사진이 생기면 완결구분도 자동으로 "완결"로
+ * 바뀝니다(daily-recovery-accumulate-webapp.gs의 uploadRecoveryImageAction_
+ * 과 같은 방식).
+ **************************************************************/
+function getOrCreateImprovementImageFolder_() {
+  const name = "개선대책서_사진첨부";
+  const folders = DriveApp.getFoldersByName(name);
+  if (folders.hasNext()) return folders.next();
+  return DriveApp.createFolder(name);
+}
+
+function uploadImprovementHistoryImageAction_(body) {
+  const rowIndex = Number(body.rowIndex);
+  const base64 = String(body.base64 || "");
+
+  if (!rowIndex || rowIndex < 2) {
+    throw new Error("rowIndex가 올바르지 않습니다.");
+  }
+  if (!base64) {
+    throw new Error("업로드할 파일 데이터가 없습니다.");
+  }
+
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(IMPROVEMENT_HISTORY_SHEET_NAME);
+  if (!sheet) {
+    throw new Error("'" + IMPROVEMENT_HISTORY_SHEET_NAME + "' 시트를 찾을 수 없습니다.");
+  }
+  if (rowIndex > sheet.getLastRow()) {
+    throw new Error("시트 범위를 벗어난 행입니다: " + rowIndex);
+  }
+
+  const fileName = String(body.fileName || "upload");
+  const mimeType = String(body.mimeType || "image/jpeg");
+  const bytes = Utilities.base64Decode(base64);
+  const blob = Utilities.newBlob(bytes, mimeType, fileName);
+
+  const folder = getOrCreateImprovementImageFolder_();
+  const file = folder.createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  const url = file.getUrl();
+
+  sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_IMAGE_COLUMN).setValue(url);
+  sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_STATUS_COLUMN).setValue("완결");
+
+  return { ok: true, url: url, rowIndex: rowIndex };
+}
+
+
+/**************************************************************
+ * "개선대책서" 버튼(발행이력 표)의 라이트박스 "삭제" 버튼 — 이미지 열을
+ * 비우고(그 값이 이 파일이 올린 드라이브 링크면 휴지통으로 보냄),
+ * 완결구분도 다시 공란으로 되돌립니다(daily-recovery-accumulate-webapp.gs의
+ * deleteRecoveryImageAction_과 같은 방식).
+ **************************************************************/
+function driveFileIdFromImprovementUrl_(url) {
+  const text = String(url || "");
+  const match = text.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+    text.match(/[?&]id=([a-zA-Z0-9_-]+)/) ||
+    text.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  return match ? match[1] : "";
+}
+
+function deleteImprovementHistoryImageAction_(body) {
+  const rowIndex = Number(body.rowIndex);
+
+  if (!rowIndex || rowIndex < 2) {
+    throw new Error("rowIndex가 올바르지 않습니다.");
+  }
+
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(IMPROVEMENT_HISTORY_SHEET_NAME);
+  if (!sheet) {
+    throw new Error("'" + IMPROVEMENT_HISTORY_SHEET_NAME + "' 시트를 찾을 수 없습니다.");
+  }
+  if (rowIndex > sheet.getLastRow()) {
+    throw new Error("시트 범위를 벗어난 행입니다: " + rowIndex);
+  }
+
+  const cell = sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_IMAGE_COLUMN);
+  const existingUrl = String(cell.getValue() || "");
+  cell.setValue("");
+  sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_STATUS_COLUMN).setValue("");
+
+  const fileId = driveFileIdFromImprovementUrl_(existingUrl);
+  if (fileId) {
+    try {
+      DriveApp.getFileById(fileId).setTrashed(true);
+    } catch (ignore) {
+      // 이미 지워졌거나 접근 권한이 없으면 셀만 비운 채로 넘어갑니다.
+    }
+  }
+
+  return { ok: true, rowIndex: rowIndex };
+}
+
+
+/**************************************************************
+ * "개선대책서" 버튼(발행이력 표)의 "삭제" 버튼 — 체크한 행들을
+ * "발행이력" 시트에서 지웁니다. 행에 사진이 붙어있으면 지우기 전에
+ * 그 드라이브 파일도 같이 휴지통으로 보냅니다(고아 파일 방지). 뒤쪽
+ * 행부터 지워야 앞행 삭제로 인한 행 번호 밀림이 없습니다.
+ **************************************************************/
+function deleteImprovementHistoryRowsAction_(rowIndexes) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(IMPROVEMENT_HISTORY_SHEET_NAME);
+  if (!sheet) {
+    throw new Error("'" + IMPROVEMENT_HISTORY_SHEET_NAME + "' 시트를 찾을 수 없습니다.");
+  }
+
+  const lastRow = sheet.getLastRow();
+  const validRows = (rowIndexes || [])
+    .map(Number)
+    .filter(function(rowIndex) { return rowIndex >= 2 && rowIndex <= lastRow; })
+    .sort(function(a, b) { return b - a; });
+
+  validRows.forEach(function(rowIndex) {
+    const imageUrl = String(sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_IMAGE_COLUMN).getValue() || "");
+    const fileId = driveFileIdFromImprovementUrl_(imageUrl);
+
+    if (fileId) {
+      try {
+        DriveApp.getFileById(fileId).setTrashed(true);
+      } catch (ignore) {
+        // 이미 지워졌거나 접근 권한이 없으면 무시하고 행만 지웁니다.
+      }
+    }
+
+    sheet.deleteRow(rowIndex);
+  });
+
+  return { ok: true, deletedCount: validRows.length };
+}
+
+
+/**************************************************************
+ * 순번 값을 2자리 0채움 문자열로 맞춥니다. 회의자료 시트의 순번 열이
+ * 실제로는 숫자(1, 2, 3...)로 저장되어 있고 화면에만 "00" 서식으로
+ * 0을 채워 보여주는 경우, 화면(대시보드)이 읽어오는 값도 숫자 그대로
+ * (1)만 받게 되므로 여기서 직접 0을 채워줍니다. 이미 "01"처럼
+ * 2자리인 값이나 숫자가 아닌 값은 그대로 둡니다(daily-receipt-status-
+ * webapp.gs의 padSequenceValue_와 동일 로직 — 별도 Apps Script
+ * 프로젝트라 그대로 복사해 둠).
+ **************************************************************/
+function padSequenceValue_(value) {
+  if (value === null || value === undefined || value === "") return value;
+  const text = String(value).trim();
+  if (!/^\d+$/.test(text)) return value;
+  return text.length < 2 ? ("0" + text) : text;
 }
 
 
