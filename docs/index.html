@@ -770,6 +770,7 @@
         <span class="tabs-spacer"></span>
         <button type="button" id="dailyImprovementHistoryDeleteBtn" class="warning">삭제</button>
         <button type="button" id="dailyImprovementHistorySaveBtn">저장</button>
+        <button type="button" id="dailyImprovementHistoryReissueBtn">재발행</button>
       </div>
       <input id="dailyImprovementHistoryImageInput" type="file" accept="image/*" hidden />
 
@@ -1572,6 +1573,7 @@
         dailyImprovementHistoryRefreshBtn: document.getElementById("dailyImprovementHistoryRefreshBtn"),
         dailyImprovementHistorySaveBtn: document.getElementById("dailyImprovementHistorySaveBtn"),
         dailyImprovementHistoryDeleteBtn: document.getElementById("dailyImprovementHistoryDeleteBtn"),
+        dailyImprovementHistoryReissueBtn: document.getElementById("dailyImprovementHistoryReissueBtn"),
         dailyImprovementHistoryImageInput: document.getElementById("dailyImprovementHistoryImageInput"),
         dailyPackagingReplaceBtn: document.getElementById("dailyPackagingReplaceBtn"),
         dailyPackagingDateCheckBtn: document.getElementById("dailyPackagingDateCheckBtn"),
@@ -3862,7 +3864,8 @@ A/S자재 입고설정에서 조회하시면 됩니다.
               "원인처": p.cause,
               "포장처": p.pack,
               "유형": p.type,
-              "하자내역": p.defect
+              "하자내역": p.defect,
+              "수량": p.qty
             };
           });
 
@@ -4028,6 +4031,116 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           setDailyStatus_("삭제 실패: " + error.message, "error");
         } finally {
           el.dailyImprovementHistoryDeleteBtn.disabled = false;
+        }
+      }
+
+      // "개선대책서" 표의 "재발행" 버튼 — 체크한 건들로 개선대책서 엑셀을
+      // 다시 만듭니다(issueImprovementDocuments_와 같은 서버 로직을 쓰지만,
+      // 발행이력에는 또 한 줄 쌓지 않습니다 — 서버 쪽 reissueImprovementSheets
+      // 액션이 시트2 이후 생성/내보내기만 하고 발행이력 기록은 건너뜁니다).
+      // 발행이력 표 자체에 발행 당시의 "부품명"/"수량"이 이미 스냅샷으로
+      // 남아있어서(generateImprovementSheetsCore_ 참고), 일일접수현황에
+      // 다시 조회하지 않고 그 값을 그대로 가져다 씁니다 — 지난 자료를
+      // 재발행하는 경우라 접수번호/순번으로 다시 조회하면 그 사이 원본
+      // 자료가 바뀌었거나 없어졌을 수 있기 때문입니다. "작성일"은 그 건의
+      // 접수일자, "발생일"은 접수일자-1일로 서버가 채웁니다(재발행은 과거
+      // 건을 다시 찍어내는 것이라, 오늘 기준 "어제"를 쓰면 안 되기 때문 —
+      // generateImprovementSheetsCore_의 logHistory===false 분기 참고).
+      async function reissueImprovementDocuments_() {
+        const improvementUrl = el.dailyImprovementWebappUrl.value.trim();
+
+        if (!improvementUrl) {
+          setDailyStatus_("개선대책서 웹 앱 URL을 먼저 입력하고 저장하세요.", "error");
+          return;
+        }
+
+        const header = dailyCurrentHeader || [];
+        const dateIdx = findHeaderIndex_(header, "접수일자");
+        const codeIdx = findHeaderIndex_(header, "부품코드");
+        const partNameIdx = findHeaderIndex_(header, "부품명");
+        const colorIdx = findHeaderIndex_(header, "색상");
+        const lotIdx = findHeaderIndex_(header, "생산로트");
+        const qtyIdx = findHeaderIndex_(header, "수량");
+        const defectIdx = findHeaderIndex_(header, "하자내역");
+
+        if ([dateIdx, codeIdx, partNameIdx, colorIdx, lotIdx, qtyIdx, defectIdx].indexOf(-1) !== -1) {
+          setDailyStatus_(
+            "발행이력 표에서 필요한 열을 찾지 못했습니다. \"개선대책서\" 보기를 먼저 열어주세요.",
+            "error"
+          );
+          return;
+        }
+
+        const checkedPositions = Array.from(dailyCheckedRowPositions);
+
+        if (!checkedPositions.length) {
+          setDailyStatus_("재발행할 건을 먼저 체크하세요.", "error");
+          return;
+        }
+
+        const proceed = window.confirm(
+          "선택한 " + checkedPositions.length + "건의 개선대책서를 다시 생성합니다.\n" +
+          "이전에 만들어둔 시트2 이후는 모두 지워지고 새로 만들어집니다."
+        );
+        if (!proceed) return;
+
+        const picks = checkedPositions.map(function(pos) {
+          const values = dailyCurrentRows[pos].values;
+          return {
+            date: values[dateIdx],
+            partCode: values[codeIdx],
+            partName: values[partNameIdx],
+            color: values[colorIdx],
+            lot: values[lotIdx],
+            qty: values[qtyIdx],
+            defect: values[defectIdx]
+          };
+        });
+
+        setDailyStatus_("개선대책서 재발행 중...", "");
+        el.dailyImprovementHistoryReissueBtn.disabled = true;
+
+        try {
+          const entries = picks.map(function(p) {
+            const title = (keyPart_(p.partCode) + " " + keyPart_(p.defect)).trim();
+
+            return {
+              "제목": title,
+              "제품코드": p.partCode,
+              "부품명": p.partName,
+              "색상": p.color,
+              "발생수량": p.qty,
+              "LOT NO.": p.lot,
+              "접수일자": p.date
+            };
+          });
+
+          const genResponse = await fetch(improvementUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "reissueImprovementSheets", entries: entries })
+          });
+          const genData = await genResponse.json();
+          if (genData.error) throw new Error("개선대책서: " + genData.error);
+
+          const createdCount = (genData.createdSheetNames || []).length;
+          const files = genData.files || [];
+
+          files.forEach(function(file, idx) {
+            setTimeout(function() {
+              downloadBase64File_(file.base64, file.fileName);
+            }, idx * 300);
+          });
+
+          setDailyStatus_(
+            "개선대책서 " + createdCount + "건 재발행 완료, 엑셀 다운로드 시작: " +
+            (genData.createdSheetNames || []).join(", "),
+            "ok"
+          );
+        } catch (error) {
+          setDailyStatus_("개선대책서 재발행 실패: " + error.message, "error");
+        } finally {
+          el.dailyImprovementHistoryReissueBtn.disabled = false;
         }
       }
 
@@ -8547,6 +8660,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       el.dailyImprovementHistoryRefreshBtn.addEventListener("click", viewImprovementHistory_);
       el.dailyImprovementHistorySaveBtn.addEventListener("click", saveImprovementHistoryEdits);
       el.dailyImprovementHistoryDeleteBtn.addEventListener("click", deleteImprovementHistoryCheckedRows);
+      el.dailyImprovementHistoryReissueBtn.addEventListener("click", reissueImprovementDocuments_);
       el.dailyImprovementHistoryImageInput.addEventListener("change", function(event) {
         const file = event.target.files && event.target.files[0];
         event.target.value = "";

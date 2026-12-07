@@ -47,8 +47,9 @@
  *   (파일명은 "오늘날짜(yyMMdd)+제목.xlsx" — 화면이 받는 즉시 건당
  *   하나씩 따로 다운로드합니다). 건마다 "발행이력" 시트에도 한 줄씩
  *   누적 기록합니다(시트2 이후와 달리 다음 실행 때도 지워지지 않음) —
- *   앞 13개 열(접수일자~하자내역)은 "회의자료"와 같은 이름/순서의
- *   스냅샷이고, 뒤에 완결구분/이미지 열이 더 있습니다. 대시보드
+ *   접수일자~하자내역은 "회의자료"와 같은 이름/순서의 스냅샷이고,
+ *   "부품명"(조회 결과)/"수량"도 발행 당시 값 그대로 같이 남기며,
+ *   뒤에 완결구분/이미지 열이 더 있습니다. 대시보드
  *   "일일접수현황" > "개선대책서" 버튼이 doGet action="read"&
  *   sheet="발행이력"로 이 누적 이력을 그대로 읽어 보여줍니다(별도
  *   액션 없이 기존 읽기 액션을 그대로 재사용).
@@ -59,6 +60,10 @@
  *   "삭제" 버튼 — 이미지 열을 비우고 완결구분도 다시 공란으로 되돌립니다.
  * - doPost action="deleteImprovementHistoryRows": 발행이력 표의 "삭제"
  *   버튼 — 체크한 행들을 지웁니다(rowIndexes 배열).
+ * - doPost action="reissueImprovementSheets": 발행이력 표의 "재발행"
+ *   버튼 — generateImprovementSheets와 같은 시트2 이후 생성/엑셀 내보내기
+ *   로직을 그대로 쓰지만, 이미 "발행이력"에 있는 건을 다시 발행하는
+ *   것이라 "발행이력" 시트에는 또 추가하지 않습니다.
  *
  * 배포 방법
  * ------------------------------------------------------------
@@ -147,6 +152,10 @@ function doPost(e) {
       return jsonOutput_(generateImprovementSheetsAction_(body.entries || []));
     }
 
+    if (action === "reissueImprovementSheets") {
+      return jsonOutput_(reissueImprovementSheetsAction_(body.entries || []));
+    }
+
     if (action === "uploadImprovementHistoryImage") {
       return jsonOutput_(uploadImprovementHistoryImageAction_(body));
     }
@@ -173,15 +182,17 @@ const IMPROVEMENT_TEMPLATE_SHEET_NAME = "시트1";
 
 // 발행 이력을 쌓아두는 시트 — "시트2" 이후와 달리 누를 때마다 지워지지
 // 않고 계속 누적됩니다(대시보드 "일일접수현황" > "개선대책서" 버튼이
-// 이 시트를 그대로 읽어 보여줍니다). 앞 13개 열(접수일자~하자내역)은
-// "회의자료" 시트와 같은 이름/순서 — 발행 당시 그 행의 스냅샷입니다.
-// "완결구분"/"이미지"는 발행 후 대시보드에서 직접 관리하는 열로,
+// 이 시트를 그대로 읽어 보여줍니다). 접수일자~하자내역은 "회의자료"
+// 시트와 같은 이름/순서의 스냅샷이고, "부품명"(부품코드로 조회한 결과)과
+// "수량"(회의자료의 수량 열)도 발행 당시 값을 같이 남겨둡니다 — "재발행"
+// 버튼이 다시 조회하지 않고 이 값을 그대로 재사용합니다(reissueImprovementSheetsAction_
+// 참고). "완결구분"/"이미지"는 발행 후 대시보드에서 직접 관리하는 열로,
 // uploadImprovementHistoryImageAction_/deleteImprovementHistoryImageAction_
 // 참고.
 const IMPROVEMENT_HISTORY_SHEET_NAME = "발행이력";
 const IMPROVEMENT_HISTORY_HEADER = [
-  "접수일자", "번호", "구분", "접수번호", "순번", "부품코드", "색상",
-  "생산로트", "고객명", "원인처", "포장처", "유형", "하자내역",
+  "접수일자", "번호", "구분", "접수번호", "순번", "부품코드", "부품명", "색상",
+  "생산로트", "고객명", "원인처", "포장처", "유형", "수량", "하자내역",
   "완결구분", "이미지"
 ];
 const IMPROVEMENT_HISTORY_IMAGE_COLUMN = IMPROVEMENT_HISTORY_HEADER.indexOf("이미지") + 1;
@@ -210,6 +221,20 @@ const IMPROVEMENT_HISTORY_STATUS_COLUMN = IMPROVEMENT_HISTORY_HEADER.indexOf("�
  * 대시보드 "개선대책서" 버튼이 이 누적 이력을 보여줍니다.
  **************************************************************/
 function generateImprovementSheetsAction_(entries) {
+  return generateImprovementSheetsCore_(entries, true);
+}
+
+/**************************************************************
+ * 대시보드 "개선대책서" 표(발행이력)의 "재발행" 버튼 액션 —
+ * generateImprovementSheetsAction_과 같은 시트2 이후 생성/엑셀 내보내기
+ * 로직을 그대로 쓰지만, 이미 "발행이력"에 있는 건을 다시 발행하는
+ * 것이라 같은 내용을 또 한 줄 쌓지 않습니다(logHistory=false).
+ **************************************************************/
+function reissueImprovementSheetsAction_(entries) {
+  return generateImprovementSheetsCore_(entries, false);
+}
+
+function generateImprovementSheetsCore_(entries, logHistory) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const templateSheet = ss.getSheetByName(IMPROVEMENT_TEMPLATE_SHEET_NAME);
   if (!templateSheet) {
@@ -236,7 +261,7 @@ function generateImprovementSheetsAction_(entries) {
     const sheetName = "시트" + (idx + 2);
     newSheet.setName(sheetName);
 
-    // 시트1 템플릿 라벨 채우기는 이 6개 라벨로만 한정합니다("접수일자",
+    // 시트1 템플릿 라벨 채우기는 이 라벨들로만 한정합니다("접수일자",
     // "구분", "유형" 같은 범용 단어는 entry에 발행이력 로그용으로도
     // 들어있어서, entry 전체를 라벨 후보로 쓰면 시트1에 우연히 같은
     // 이름의 칸이 있을 때 엉뚱하게 덮어쓸 수 있습니다).
@@ -249,6 +274,17 @@ function generateImprovementSheetsAction_(entries) {
       "발생수량": entry["발생수량"],
       "LOT NO.": entry["LOT NO."]
     };
+
+    // 재발행(logHistory=false)은 작성 시점이 아니라 과거 접수 건을 다시
+    // 찍어내는 것이라, "발생일"을 오늘 기준 "어제"가 아니라 그 건의
+    // 접수일자-1일로 고쳐 채우고, "작성일"에는 접수일자를 그대로 채웁니다.
+    if (!logHistory) {
+      const receivedDateText = String(entry["접수일자"] || "").trim();
+      if (receivedDateText) {
+        templateValuesByLabel["작성일"] = receivedDateText;
+        templateValuesByLabel["발생일"] = shiftDateText_(receivedDateText, -1) || yesterdayText;
+      }
+    }
 
     Object.keys(templateValuesByLabel).forEach(function(label) {
       const value = templateValuesByLabel[label];
@@ -274,19 +310,21 @@ function generateImprovementSheetsAction_(entries) {
       entry["접수번호"] || "",
       padSequenceValue_(entry["순번"] || ""),
       entry["부품코드"] || "",
+      entry["부품명"] || "",
       entry["색상"] || "",
       entry["생산로트"] || "",
       entry["고객명"] || "",
       entry["원인처"] || "",
       entry["포장처"] || "",
       entry["유형"] || "",
+      entry["수량"] || "",
       entry["하자내역"] || "",
       "", // 완결구분 — 사진을 추가하기 전까지는 공란
       ""  // 이미지 — 사진을 추가하기 전까지는 공란
     ]);
   });
 
-  appendImprovementHistoryRows_(historyRows);
+  if (logHistory) appendImprovementHistoryRows_(historyRows);
 
   return { ok: true, createdSheetNames: createdSheetNames, files: files };
 }
@@ -312,6 +350,12 @@ function appendImprovementHistoryRows_(rows) {
 
   if (!sheet) {
     sheet = ss.insertSheet(IMPROVEMENT_HISTORY_SHEET_NAME);
+  }
+
+  // 시트는 있는데(헤더째 지우고 비워둔 경우 등) 1행이 비어있으면 헤더가
+  // 없는 것이므로 새로 만든 경우와 똑같이 헤더부터 채웁니다 — 헤더 없이
+  // 바로 데이터만 쌓이면 대시보드 표에 열 이름이 안 보이게 됩니다.
+  if (sheet.getLastRow() === 0) {
     sheet.appendRow(IMPROVEMENT_HISTORY_HEADER);
   }
 
@@ -476,6 +520,21 @@ function padSequenceValue_(value) {
   const text = String(value).trim();
   if (!/^\d+$/.test(text)) return value;
   return text.length < 2 ? ("0" + text) : text;
+}
+
+
+/**************************************************************
+ * "yyyy-MM-dd"(또는 그 앞부분이 그 형식인) 문자열에 일 단위로 날짜를
+ * 더하거나 뺀 뒤, 다시 "yyyy-MM-dd" 문자열로 돌려줍니다. 형식이 아니면
+ * 빈 문자열을 돌려줍니다(재발행 때 접수일자-1일로 발생일을 계산하는 데
+ * 씁니다 — generateImprovementSheetsCore_ 참고).
+ **************************************************************/
+function shiftDateText_(dateText, deltaDays) {
+  const match = String(dateText || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return "";
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  return Utilities.formatDate(date, "Asia/Seoul", "yyyy-MM-dd");
 }
 
 
