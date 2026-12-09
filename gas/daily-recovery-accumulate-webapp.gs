@@ -313,6 +313,7 @@ function recoveryStatusAction_() {
  * 반환되는 각 행에는 "현상상세" 열 값도 defectDetail로 같이 담아
  * 돌려줍니다(엑셀의 "현상상세" 칸은 이 값을 씁니다 — 부적합내역이
  * 아님. 부적합내역은 defect로 별도로 담아두기만 하고 엑셀에는 안 씀).
+ * "로트" 열 값은 lot으로 같이 담아 돌려줍니다(엑셀의 "LOT NO" 칸).
  **************************************************************/
 function queryRecoveryDefectPhotosAction_(startDate, endDate, lines, detailTypes) {
   const start = String(startDate || "").trim();
@@ -347,7 +348,8 @@ function queryRecoveryDefectPhotosAction_(startDate, endDate, lines, detailTypes
     line: header.indexOf("포장라인/원인공정"),
     customer: header.indexOf("고객명"),
     detailType: header.indexOf(RECOVERY_STATUS_DETAIL_TYPE_LABEL), // "현상분류"(외관/포장/가공)
-    defectDetail: header.indexOf("현상상세") // 실제 "현상상세" 열(부적합내역과는 다른 열)
+    defectDetail: header.indexOf("현상상세"), // 실제 "현상상세" 열(부적합내역과는 다른 열)
+    lot: header.indexOf("로트") // 엑셀의 "LOT NO" 칸은 이 열("로트") 값을 씁니다
   };
   const imageColIndex = RECOVERY_STATUS_IMAGE_COLUMN - 1;
 
@@ -385,6 +387,7 @@ function queryRecoveryDefectPhotosAction_(startDate, endDate, lines, detailTypes
       line: lineText,
       detailType: detailText,
       defectDetail: idx.defectDetail === -1 ? "" : normalizeText_(row[idx.defectDetail]),
+      lot: idx.lot === -1 ? "" : normalizeText_(row[idx.lot]),
       customer: idx.customer === -1 ? "" : normalizeText_(row[idx.customer]),
       fileId: fileId
     });

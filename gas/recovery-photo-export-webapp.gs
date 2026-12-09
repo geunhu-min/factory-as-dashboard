@@ -113,8 +113,8 @@ function exportToSheet1Action_(rows) {
   // "현상상세"는 "회수누적" 탭의 실제 "현상상세" 열(item.defectDetail)
   // 내용이고, "현상분류"가 외관/포장/가공 분류(item.detailType) 열의
   // 내용입니다 — 부적합내역(item.defect)은 둘 다 아니라서 이 엑셀에는
-  // 쓰지 않습니다.
-  const header = ["회수 날짜", "문서번호", "품명", "색상", "현상상세", "포장라인/원인공정", "현상분류", "고객명", "사진"];
+  // 쓰지 않습니다. "로트"는 "회수누적" 탭의 "로트" 열(item.lot) 내용입니다.
+  const header = ["회수 날짜", "문서번호", "품명", "색상", "로트", "현상상세", "포장라인/원인공정", "현상분류", "고객명", "사진"];
 
   // clearContents()는 셀 값만 지우고 가운데 정렬/열 너비 같은 서식은
   // 그대로 남깁니다(시트1에 직접 맞춰둔 서식을 유지하기 위해 clear()
@@ -139,10 +139,10 @@ function exportToSheet1Action_(rows) {
 
   rows.forEach(function(item, rowPos) {
     const rowNum = rowPos + 2;
-    sheet.getRange(rowNum, 1, 1, 8).setValues([[
+    sheet.getRange(rowNum, 1, 1, header.length - 1).setValues([[
       normalizeText_(item.date), normalizeText_(item.docNo), normalizeText_(item.name),
-      normalizeText_(item.color), normalizeText_(item.defectDetail), normalizeText_(item.line),
-      normalizeText_(item.detailType), normalizeText_(item.customer)
+      normalizeText_(item.color), normalizeText_(item.lot), normalizeText_(item.defectDetail),
+      normalizeText_(item.line), normalizeText_(item.detailType), normalizeText_(item.customer)
     ]]);
 
     let photoHeightPx = photoWidthPx; // 비율을 못 구하면 정사각형 기본값으로
