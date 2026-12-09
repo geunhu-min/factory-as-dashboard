@@ -503,6 +503,7 @@
       tr.dirty td[contenteditable="true"]:focus { filter: brightness(0.95); }
       tr.conflict td { background: var(--conflict-bg); }
       tr.daily-summary-row td { background: #fff4d6; font-weight: 700; }
+      tr.supplier-highlight-row td { background: #bfdbfe; }
 
       .toolbar {
         display: flex;
@@ -2501,6 +2502,11 @@
         const partCodeColIndex = findHeaderIndex_(header, "부품코드");
         const colorColIndex = findHeaderIndex_(header, "칼라");
 
+        // "제품공급업체"가 "FVN NT F1"(하나의 명칭)인 추가건 행은 퍼시스충주1/2
+        // 건과 구분되도록 줄 전체를 파란색으로 표시합니다(daily-receipt-status-
+        // webapp.gs의 ALLOWED_PRODUCT_SUPPLIERS 참고 — 2026-12-09 요청).
+        const NEW_SUPPLIER_HIGHLIGHT_VALUES = ["FVN NT F1"];
+
         // 회사/구분 칸은 값이 짧은 분류값이라 가운데 정렬이 더 보기 좋음
         const companyColIndex = findHeaderIndex_(header, "회사");
         const categoryColIndex = findHeaderIndex_(header, "구분");
@@ -2602,6 +2608,10 @@
           const tr = document.createElement("tr");
           if (isSummaryRow) tr.classList.add("daily-summary-row");
           if (!isSummaryRow) tr.classList.toggle("row-active", dailyIsRowActive_(rowPos));
+          if (!isSummaryRow && supplierColIndex !== -1) {
+            const supplierValue = String(row.values[supplierColIndex] || "").trim();
+            tr.classList.toggle("supplier-highlight-row", NEW_SUPPLIER_HIGHLIGHT_VALUES.indexOf(supplierValue) !== -1);
+          }
           dailyRowTrByPos_[rowPos] = tr;
           tr.dailyTdByCol_ = {};
 

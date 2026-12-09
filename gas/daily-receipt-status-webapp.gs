@@ -285,9 +285,12 @@ const FACTORY_GROUPS = [
 const SEQUENCE_COLUMN_NUMBER = 6;
 
 // "추가건 확인" 원본(유형별자료)을 조회할 때 사람이 직접 제품공급업체를
-// 이 두 값으로 필터링해서 붙여넣도록 안내하고 있는데, 간혹 필터가 안 된
-// 자료가 섞여 들어올 수 있어서 코드에서도 한 번 더 걸러냅니다.
-const ALLOWED_PRODUCT_SUPPLIERS = ["퍼시스충주1", "퍼시스충주2"];
+// 이 값들로 필터링해서 붙여넣도록 안내하고 있는데, 간혹 필터가 안 된
+// 자료가 섞여 들어올 수 있어서 코드에서도 한 번 더 걸러냅니다. "FVN NT F1"은
+// 하나의 제품공급업체 명칭(3개가 아님)으로, 2026-12-09 요청으로 추가
+// (대시보드에서 파란색 줄로 구분 표시됨 — index.html의
+// NEW_SUPPLIER_HIGHLIGHT_VALUES 참고).
+const ALLOWED_PRODUCT_SUPPLIERS = ["퍼시스충주1", "퍼시스충주2", "FVN NT F1"];
 const PRODUCT_SUPPLIER_COLUMN_LABEL = "제품공급업체";
 
 /**************************************************************
