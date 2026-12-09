@@ -23,6 +23,9 @@
  *   현재공정이 빈 값인 행은 포장 단계로 보고 "포장"을 채워 넣고,
  *   최초포장일 열은 "yyyy-mm-dd" 형식으로 맞추고, 현재공정 칸은
  *   값에 따라 배경색을 칠합니다(CURRENT_PROCESS_COLOR_MAP 참고).
+ *   현재공정이 "보링"이면서 그 보링에 해당하는 Route(N) 열 바로 앞
+ *   Route(N-1) 열 값이 "엣지(곡면)"나 "루타"면 "보링(A동)"으로
+ *   바꿔 표기합니다(2026-12-10 요청).
  *   자세한 내용은 cleanServiceShipmentListAction_ 참고.
  * - doPost action="save": 대시보드의 "정리결과" 표에서 직접 수정한
  *   행(현재공정만 편집 가능)을 "정리" 시트에 저장합니다. body에
@@ -82,12 +85,19 @@ const DATE_NUMBER_FORMAT = "yyyy-mm-dd";
 // 현재공정을 직접 고쳐 저장할 때 둘 다 이 색으로 다시 칠합니다.
 const CURRENT_PROCESS_COLOR_MAP = {
   "보링": "#f4cccc", // 빨강 20%
+  "보링(A동)": "#f4cccc", // 빨강 20% (보링과 동일)
   "엣지": "#c9daf8", // 파랑 20%
   "엣지(곡면)": "#c9daf8", // 파랑 20%
   "루타": "#c9daf8", // 파랑 20% (엣지와 동일)
   "포장": "#fff2cc", // 노랑 20%
   "재단": "#d9ead3" // 녹색 20%
 };
+
+// 현재공정이 "보링"이고, 그 보링에 해당하는 Route(N) 열 바로 앞
+// Route(N-1) 열 값이 아래 중 하나면 "보링(A동)"으로 표기를 바꿉니다.
+const BORING_PROCESS_LABEL = "보링";
+const BORING_A_DONG_LABEL = "보링(A동)";
+const BORING_A_DONG_PRECEDING_ROUTE_VALUES = ["엣지(곡면)", "루타"];
 
 // 최초포장일 지연 표시 — 오늘 기준 워킹데이(평일)로 며칠 전인지 계산해
 // -2워킹데이 이상이면 진하게, -1워킹데이면 더 옅게 "빨강, 강조2"
@@ -223,6 +233,24 @@ function cleanServiceShipmentListAction_() {
   allRows.forEach(function(values) {
     if (normalizeText_(values[currentProcessPos]) === "") {
       values[currentProcessPos] = CURRENT_PROCESS_DEFAULT_VALUE;
+    }
+  });
+
+  // 현재공정이 "보링"인 행은, 그 값과 같은 Route(N) 열을 찾아 바로 앞
+  // Route(N-1) 열 값이 "엣지(곡면)"나 "루타"면 "보링(A동)"으로 바꿉니다.
+  allRows.forEach(function(values) {
+    if (normalizeText_(values[currentProcessPos]) !== BORING_PROCESS_LABEL) return;
+
+    for (let i = 0; i < routeColumnEntries.length; i++) {
+      const routeValuePos = fixedColumnIndexes.length + i;
+      if (normalizeText_(values[routeValuePos]) !== BORING_PROCESS_LABEL) continue;
+      if (i > 0) {
+        const precedingRouteValue = normalizeText_(values[routeValuePos - 1]);
+        if (BORING_A_DONG_PRECEDING_ROUTE_VALUES.indexOf(precedingRouteValue) !== -1) {
+          values[currentProcessPos] = BORING_A_DONG_LABEL;
+        }
+      }
+      break;
     }
   });
 
