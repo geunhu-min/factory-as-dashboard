@@ -503,7 +503,7 @@
       tr.dirty td[contenteditable="true"]:focus { filter: brightness(0.95); }
       tr.conflict td { background: var(--conflict-bg); }
       tr.daily-summary-row td { background: #fff4d6; font-weight: 700; }
-      tr.supplier-highlight-row td { background: #bfdbfe; }
+      tr.supplier-highlight-row td { color: #2563eb; }
 
       .toolbar {
         display: flex;
@@ -786,7 +786,8 @@
         <button type="button" data-sheet="추가건" data-factory="퍼시스">새로고침</button>
         <span class="tabs-spacer"></span>
         <button type="button" id="dailyShowOnlyMaterialBtn">자재만보기</button>
-        <button type="button" id="dailyHideMaterialBtn">자재가리기</button>
+        <button type="button" id="dailyHideMaterialBtn">내작건보기</button>
+        <button type="button" id="dailyShowOnlyVnBtn">VN건확인</button>
         <button type="button" id="dailyMoveToSavedBtn">회의자료 저장</button>
       </div>
 
@@ -1577,6 +1578,7 @@
         dailyAddedEntriesTabs: document.getElementById("dailyAddedEntriesTabs"),
         dailyShowOnlyMaterialBtn: document.getElementById("dailyShowOnlyMaterialBtn"),
         dailyHideMaterialBtn: document.getElementById("dailyHideMaterialBtn"),
+        dailyShowOnlyVnBtn: document.getElementById("dailyShowOnlyVnBtn"),
         dailyMoveToSavedBtn: document.getElementById("dailyMoveToSavedBtn"),
         dailyPackagingDateCheckToggleBtn: document.getElementById("dailyPackagingDateCheckToggleBtn"),
         dailyPackagingActions: document.getElementById("dailyPackagingActions"),
@@ -2120,12 +2122,15 @@
       // 필터(dailyColumnFilters)에 반영되도록 분리해둠
       let dailyFilterPendingValues = null;
 
-      // "자재가리기"/"자재만보기" 버튼 상태 — 구분 열 값이 "자재"인 행을
-      // 각각 숨기거나 그것만 남기고 걸러냄. 서로 반대되는 필터라 동시에
-      // 켜질 수 없고(한쪽을 켜면 다른쪽은 꺼짐), renderDailyTable_로 새로
-      // 불러올 때마다 둘 다 꺼짐으로 초기화됨
+      // "내작건보기"/"자재만보기"/"VN건확인" 버튼 상태 — 구분 열 값이
+      // "자재"인 행, 제품공급업체가 "FVN NT F1"(VN건)인 행을 각각
+      // 걸러냄. "내작건보기"는 자재/VN건을 모두 제외, "자재만보기"는
+      // 자재만, "VN건확인"은 VN건만 남김. 셋 다 서로 배타적이라 하나를
+      // 켜면 나머지는 꺼지고, renderDailyTable_로 새로 불러올 때마다
+      // 셋 다 꺼짐으로 초기화됨
       let dailyHideMaterialActive = false;
       let dailyShowOnlyMaterialActive = false;
+      let dailyShowOnlyVnActive = false;
 
       // 마지막으로 마우스로 클릭한 행(rowPos), 상세 팝업으로 보고 있는
       // 행(rowPos) — 체크박스로 선택된 행과 함께 파란색 "활성 행"
@@ -2184,15 +2189,20 @@
           });
         });
 
-        if (dailyHideMaterialActive || dailyShowOnlyMaterialActive) {
+        if (dailyHideMaterialActive || dailyShowOnlyMaterialActive || dailyShowOnlyVnActive) {
           const categoryColIndex = findHeaderIndex_(dailyCurrentHeader, "구분");
+          const supplierColIndexForFilter = findHeaderIndex_(dailyCurrentHeader, "제품공급업체");
 
-          if (categoryColIndex !== -1) {
-            positions = positions.filter(function(pos) {
-              const isMaterial = String(dailyCurrentRows[pos].values[categoryColIndex] ?? "") === "자재";
-              return dailyShowOnlyMaterialActive ? isMaterial : !isMaterial;
-            });
-          }
+          positions = positions.filter(function(pos) {
+            const isMaterial = categoryColIndex !== -1 &&
+              String(dailyCurrentRows[pos].values[categoryColIndex] ?? "") === "자재";
+            const isVn = supplierColIndexForFilter !== -1 &&
+              String(dailyCurrentRows[pos].values[supplierColIndexForFilter] ?? "").trim() === "FVN NT F1";
+
+            if (dailyShowOnlyMaterialActive) return isMaterial;
+            if (dailyShowOnlyVnActive) return isVn;
+            return !isMaterial && !isVn; // 내작건보기: 자재/VN건 모두 제외
+          });
         }
 
         if (dailySortColIndex !== -1 && dailySortDirection) {
@@ -2242,8 +2252,10 @@
         dailyFilterPendingValues = null;
         dailyHideMaterialActive = false;
         dailyShowOnlyMaterialActive = false;
+        dailyShowOnlyVnActive = false;
         if (el.dailyHideMaterialBtn) el.dailyHideMaterialBtn.classList.remove("active");
         if (el.dailyShowOnlyMaterialBtn) el.dailyShowOnlyMaterialBtn.classList.remove("active");
+        if (el.dailyShowOnlyVnBtn) el.dailyShowOnlyVnBtn.classList.remove("active");
         dailyActiveRowPos = -1;
         dailyDetailPopupRowPos = -1;
 
@@ -2514,7 +2526,7 @@
         const colorColIndex = findHeaderIndex_(header, "칼라");
 
         // "제품공급업체"가 "FVN NT F1"(하나의 명칭)인 추가건 행은 퍼시스충주1/2
-        // 건과 구분되도록 줄 전체를 파란색으로 표시합니다(daily-receipt-status-
+        // 건과 구분되도록 줄 전체 글자색을 파란색으로 표시합니다(daily-receipt-status-
         // webapp.gs의 ALLOWED_PRODUCT_SUPPLIERS 참고 — 2026-12-09 요청).
         const NEW_SUPPLIER_HIGHLIGHT_VALUES = ["FVN NT F1"];
 
@@ -8630,8 +8642,24 @@ A/S자재 입고설정에서 조회하시면 됩니다.
         dailyShowOnlyMaterialActive = !dailyShowOnlyMaterialActive;
         el.dailyShowOnlyMaterialBtn.classList.toggle("active", dailyShowOnlyMaterialActive);
 
-        if (dailyShowOnlyMaterialActive && dailyHideMaterialActive) {
+        if (dailyShowOnlyMaterialActive) {
           dailyHideMaterialActive = false;
+          dailyShowOnlyVnActive = false;
+          el.dailyHideMaterialBtn.classList.remove("active");
+          el.dailyShowOnlyVnBtn.classList.remove("active");
+        }
+
+        redrawDailyTable_();
+      });
+
+      el.dailyShowOnlyVnBtn.addEventListener("click", function() {
+        dailyShowOnlyVnActive = !dailyShowOnlyVnActive;
+        el.dailyShowOnlyVnBtn.classList.toggle("active", dailyShowOnlyVnActive);
+
+        if (dailyShowOnlyVnActive) {
+          dailyShowOnlyMaterialActive = false;
+          dailyHideMaterialActive = false;
+          el.dailyShowOnlyMaterialBtn.classList.remove("active");
           el.dailyHideMaterialBtn.classList.remove("active");
         }
 
@@ -8642,9 +8670,11 @@ A/S자재 입고설정에서 조회하시면 됩니다.
         dailyHideMaterialActive = !dailyHideMaterialActive;
         el.dailyHideMaterialBtn.classList.toggle("active", dailyHideMaterialActive);
 
-        if (dailyHideMaterialActive && dailyShowOnlyMaterialActive) {
+        if (dailyHideMaterialActive) {
           dailyShowOnlyMaterialActive = false;
+          dailyShowOnlyVnActive = false;
           el.dailyShowOnlyMaterialBtn.classList.remove("active");
+          el.dailyShowOnlyVnBtn.classList.remove("active");
         }
 
         redrawDailyTable_();
