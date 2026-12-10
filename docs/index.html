@@ -4107,8 +4107,9 @@ A/S자재 입고설정에서 조회하시면 됩니다.
         const lotIdx = findHeaderIndex_(header, "생산로트");
         const qtyIdx = findHeaderIndex_(header, "수량");
         const defectIdx = findHeaderIndex_(header, "하자내역");
+        const causeIdx = findHeaderIndex_(header, "원인처");
 
-        if ([dateIdx, codeIdx, partNameIdx, colorIdx, lotIdx, qtyIdx, defectIdx].indexOf(-1) !== -1) {
+        if ([dateIdx, codeIdx, partNameIdx, colorIdx, lotIdx, qtyIdx, defectIdx, causeIdx].indexOf(-1) !== -1) {
           setDailyStatus_(
             "발행이력 표에서 필요한 열을 찾지 못했습니다. \"개선대책서\" 보기를 먼저 열어주세요.",
             "error"
@@ -4138,7 +4139,8 @@ A/S자재 입고설정에서 조회하시면 됩니다.
             color: values[colorIdx],
             lot: values[lotIdx],
             qty: values[qtyIdx],
-            defect: values[defectIdx]
+            defect: values[defectIdx],
+            cause: values[causeIdx]
           };
         });
 
@@ -4156,6 +4158,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
               "색상": p.color,
               "발생수량": p.qty,
               "LOT NO.": p.lot,
+              "원인처": p.cause,
               "접수일자": p.date
             };
           });
