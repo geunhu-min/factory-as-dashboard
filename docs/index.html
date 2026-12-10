@@ -857,16 +857,25 @@
           <div class="week-picker-title">하자사진다운로드 조건을 선택하세요</div>
           <label style="display:block;font-size:12px;color:var(--text-muted);margin:8px 0 4px">포장처(선택 안 하면 전체)</label>
           <div id="line4PhotoLineCheckboxes" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px"></div>
-          <label style="display:block;font-size:12px;color:var(--text-muted);margin:8px 0 4px">현상분류</label>
-          <div style="display:flex;gap:14px;margin-bottom:8px">
+          <label style="display:block;font-size:12px;color:var(--text-muted);margin:8px 0 4px">현상분류(선택 안 하면 전체)</label>
+          <div style="display:flex;gap:14px;margin-bottom:8px;flex-wrap:wrap">
             <label style="display:flex;align-items:center;gap:4px;font-size:13px">
-              <input type="checkbox" id="line4PhotoDetailAppearance" checked />외관
+              <input type="checkbox" id="line4PhotoDetailAppearance" />외관
             </label>
             <label style="display:flex;align-items:center;gap:4px;font-size:13px">
-              <input type="checkbox" id="line4PhotoDetailPackaging" checked />포장
+              <input type="checkbox" id="line4PhotoDetailPackaging" />포장
             </label>
             <label style="display:flex;align-items:center;gap:4px;font-size:13px">
-              <input type="checkbox" id="line4PhotoDetailProcessing" checked />가공
+              <input type="checkbox" id="line4PhotoDetailProcessing" />가공
+            </label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:13px">
+              <input type="checkbox" id="line4PhotoDetailSensibility" />감성
+            </label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:13px">
+              <input type="checkbox" id="line4PhotoDetailHandling" />취급
+            </label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:13px">
+              <input type="checkbox" id="line4PhotoDetailDesign" />설계
             </label>
           </div>
           <div style="display:flex;gap:10px">
@@ -1462,6 +1471,9 @@
         line4PhotoDetailAppearance: document.getElementById("line4PhotoDetailAppearance"),
         line4PhotoDetailPackaging: document.getElementById("line4PhotoDetailPackaging"),
         line4PhotoDetailProcessing: document.getElementById("line4PhotoDetailProcessing"),
+        line4PhotoDetailSensibility: document.getElementById("line4PhotoDetailSensibility"),
+        line4PhotoDetailHandling: document.getElementById("line4PhotoDetailHandling"),
+        line4PhotoDetailDesign: document.getElementById("line4PhotoDetailDesign"),
         line4PhotoStartDateInput: document.getElementById("line4PhotoStartDateInput"),
         line4PhotoEndDateInput: document.getElementById("line4PhotoEndDateInput"),
         line4PhotoDatePickerConfirmBtn: document.getElementById("line4PhotoDatePickerConfirmBtn"),
@@ -7933,9 +7945,12 @@ A/S자재 입고설정에서 조회하시면 됩니다.
             el.line4PhotoLineCheckboxes.appendChild(label);
           });
 
-          el.line4PhotoDetailAppearance.checked = true;
-          el.line4PhotoDetailPackaging.checked = true;
-          el.line4PhotoDetailProcessing.checked = true;
+          el.line4PhotoDetailAppearance.checked = false;
+          el.line4PhotoDetailPackaging.checked = false;
+          el.line4PhotoDetailProcessing.checked = false;
+          el.line4PhotoDetailSensibility.checked = false;
+          el.line4PhotoDetailHandling.checked = false;
+          el.line4PhotoDetailDesign.checked = false;
           el.line4PhotoStartDateInput.value = "";
           el.line4PhotoEndDateInput.value = "";
 
@@ -7957,10 +7972,9 @@ A/S자재 입고설정에서 조회하시면 됩니다.
             if (el.line4PhotoDetailAppearance.checked) detailTypes.push("외관");
             if (el.line4PhotoDetailPackaging.checked) detailTypes.push("포장");
             if (el.line4PhotoDetailProcessing.checked) detailTypes.push("가공");
-            if (!detailTypes.length) {
-              alert("현상분류를 하나 이상 선택하세요.");
-              return;
-            }
+            if (el.line4PhotoDetailSensibility.checked) detailTypes.push("감성");
+            if (el.line4PhotoDetailHandling.checked) detailTypes.push("취급");
+            if (el.line4PhotoDetailDesign.checked) detailTypes.push("설계");
             const lines = Array.prototype.slice.call(
               el.line4PhotoLineCheckboxes.querySelectorAll("input[type=checkbox]:checked")
             ).map(function(checkbox) { return checkbox.value; });
