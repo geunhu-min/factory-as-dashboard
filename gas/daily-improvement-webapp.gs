@@ -40,8 +40,8 @@
  *   템플릿용 라벨과 발행이력 로그용 열을 모두 같이 담고 있음)를 받아
  *   "시트1"(원본 서식)은 그대로 두고 그 전에 만든 "시트2" 이후는
  *   모두 지운 뒤, entries 순서대로 "시트1"을 복사해 "시트2", "시트3"...
- *   을 만들고 각 라벨 칸(제목/제품코드/부품명/색상/발생일/발생수량/
- *   LOT NO.) 바로 오른쪽에 값을 채웁니다(generateImprovementSheetsAction_
+ *   을 만들고 각 라벨 칸(제목/업체명(원인처 값)/제품코드/부품명/색상/
+ *   발생일/발생수량/LOT NO.) 바로 오른쪽에 값을 채웁니다(generateImprovementSheetsAction_
  *   참고). "발생일"은 매번 "어제" 날짜로 서버에서 자동으로 채웁니다.
  *   만든 시트마다 그 시트 하나만 담은 xlsx를 base64로 같이 반환합니다
  *   (파일명은 "오늘날짜(yyMMdd)+제목.xlsx" — 화면이 받는 즉시 건당
@@ -64,6 +64,11 @@
  *   버튼 — generateImprovementSheets와 같은 시트2 이후 생성/엑셀 내보내기
  *   로직을 그대로 쓰지만, 이미 "발행이력"에 있는 건을 다시 발행하는
  *   것이라 "발행이력" 시트에는 또 추가하지 않습니다.
+ *
+ * (2026-12-10 요청) 건당 다운로드되는 xlsx는 인쇄 영역을 B1:U25,
+ * 가로 방향 한 페이지 맞춤으로 강제 고정합니다(applyImprovementPrintSetup_
+ * 참고) — 구글시트 자체의 인쇄 설정(배율/인쇄 영역)은 Apps Script로
+ * 읽거나 쓸 수 없어서, 내보낸 파일의 OOXML을 직접 고쳐 넣는 방식입니다.
  *
  * 배포 방법
  * ------------------------------------------------------------
@@ -268,6 +273,7 @@ function generateImprovementSheetsCore_(entries, logHistory) {
     const templateValuesByLabel = {
       "발생일": yesterdayText,
       "제목": entry["제목"],
+      "업체명": entry["원인처"],
       "제품코드": entry["제품코드"],
       "부품명": entry["부품명"],
       "색상": entry["색상"],
@@ -544,6 +550,13 @@ function shiftDateText_(dateText, deltaDays) {
  * 엔드포인트는 format=xlsx일 때 gid로 시트 하나만 골라 내보내는 것을
  * 지원하지 않아서, 시트를 복사한 임시 파일을 통해 우회합니다).
  **************************************************************/
+// 개선대책서 건당 다운로드 파일의 인쇄 영역(B1:U25, 가로 한 페이지
+// 맞춤)을 고정하는 값 — 구글시트의 "인쇄 설정"(배율/인쇄 영역)은
+// Apps Script로 읽거나 쓸 수 없는 값이라, 시트를 복사해서 내보낸
+// xlsx 파일의 OOXML(xl/worksheets, xl/workbook.xml)을 직접 고쳐
+// 써넣는 방식으로 강제 적용합니다(applyImprovementPrintSetup_ 참고).
+const IMPROVEMENT_PRINT_AREA_A1 = "$B$1:$U$25";
+
 function exportSingleSheetAsXlsxBase64_(sheet) {
   const tempSs = SpreadsheetApp.create("임시_" + sheet.getName() + "_" + new Date().getTime());
   const tempFile = DriveApp.getFileById(tempSs.getId());
@@ -558,10 +571,158 @@ function exportSingleSheetAsXlsxBase64_(sheet) {
 
     SpreadsheetApp.flush();
 
-    return exportSpreadsheetAsXlsxBase64_(tempSs.getId());
+    const xlsxBytes = fetchSpreadsheetXlsxBytes_(tempSs.getId());
+    const fixedBytes = applyImprovementPrintSetup_(xlsxBytes, copied.getName());
+    return Utilities.base64Encode(fixedBytes);
   } finally {
     tempFile.setTrashed(true);
   }
+}
+
+
+/**************************************************************
+ * 내보낸 xlsx(zip) 안의 xl/workbook.xml과 xl/worksheets/sheetN.xml을
+ * 직접 고쳐서, 인쇄 영역을 IMPROVEMENT_PRINT_AREA_A1로, 페이지는
+ * 가로 방향 + 가로/세로 한 페이지 맞춤으로 고정합니다. 이 파일은
+ * exportSingleSheetAsXlsxBase64_에서 만든, 시트가 딱 하나뿐인 임시
+ * 워크북이라는 전제로 동작합니다(localSheetId="0" 고정).
+ *
+ * 혹시 내부 구조가 예상과 달라 실패하더라도(구글 쪽 내보내기 형식이
+ * 바뀌는 경우 등) 원본 xlsx를 그대로 돌려줘서, 이 기능 때문에 다운로드
+ * 자체가 깨지는 일은 없게 합니다.
+ **************************************************************/
+function applyImprovementPrintSetup_(xlsxBytes, sheetName) {
+  try {
+    const zipBlob = Utilities.newBlob(xlsxBytes, "application/zip", "temp.xlsx");
+    const entries = Utilities.unzip(zipBlob);
+
+    const sheetEntryIndex = entries.findIndex(function(entry) {
+      return /^xl\/worksheets\/sheet\d+\.xml$/.test(entry.getName());
+    });
+    const workbookEntryIndex = entries.findIndex(function(entry) {
+      return entry.getName() === "xl/workbook.xml";
+    });
+    if (sheetEntryIndex === -1 || workbookEntryIndex === -1) return xlsxBytes;
+
+    const ns = XmlService.getNamespace("http://schemas.openxmlformats.org/spreadsheetml/2006/main");
+
+    // --- xl/worksheets/sheetN.xml: sheetPr/pageSetUpPr + pageSetup ---
+    const sheetXmlName = entries[sheetEntryIndex].getName();
+    const sheetDoc = XmlService.parse(entries[sheetEntryIndex].getDataAsString("UTF-8"));
+    const worksheetEl = sheetDoc.getRootElement();
+
+    const sheetChildOrder = [
+      "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData",
+      "sheetCalcPr", "sheetProtection", "protectedRanges", "scenarios", "autoFilter",
+      "sortState", "dataConsolidate", "customSheetViews", "mergeCells", "phoneticPr",
+      "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions",
+      "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks",
+      "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing",
+      "legacyDrawing", "legacyDrawingHF", "picture", "oleObjects", "controls",
+      "webPublishItems", "tableParts", "extLst"
+    ];
+
+    let sheetPrEl = worksheetEl.getChild("sheetPr", ns);
+    if (!sheetPrEl) {
+      sheetPrEl = XmlService.createElement("sheetPr", ns);
+      insertXmlChildInOrder_(worksheetEl, sheetPrEl, "sheetPr", sheetChildOrder, ns);
+    }
+    let pageSetUpPrEl = sheetPrEl.getChild("pageSetUpPr", ns);
+    if (!pageSetUpPrEl) {
+      pageSetUpPrEl = XmlService.createElement("pageSetUpPr", ns);
+      sheetPrEl.addContent(pageSetUpPrEl);
+    }
+    pageSetUpPrEl.setAttribute("fitToPage", "1");
+
+    let pageSetupEl = worksheetEl.getChild("pageSetup", ns);
+    if (!pageSetupEl) {
+      pageSetupEl = XmlService.createElement("pageSetup", ns);
+      insertXmlChildInOrder_(worksheetEl, pageSetupEl, "pageSetup", sheetChildOrder, ns);
+    }
+    pageSetupEl.setAttribute("orientation", "landscape");
+    pageSetupEl.setAttribute("fitToWidth", "1");
+    pageSetupEl.setAttribute("fitToHeight", "1");
+    pageSetupEl.removeAttribute("scale");
+
+    const newSheetXml = XmlService.getRawFormat().format(sheetDoc);
+
+    // --- xl/workbook.xml: definedNames에 _xlnm.Print_Area 추가 ---
+    const workbookDoc = XmlService.parse(entries[workbookEntryIndex].getDataAsString("UTF-8"));
+    const workbookEl = workbookDoc.getRootElement();
+
+    const workbookChildOrder = [
+      "fileVersion", "fileSharing", "workbookPr", "workbookProtection", "bookViews",
+      "sheets", "functionGroups", "externalReferences", "definedNames", "calcPr",
+      "oleSize", "customWorkbookViews", "pivotCaches", "smartTagPr", "smartTagTypes",
+      "webPublishing", "fileRecoveryPr", "webPublishObjects", "extLst"
+    ];
+
+    let definedNamesEl = workbookEl.getChild("definedNames", ns);
+    if (!definedNamesEl) {
+      definedNamesEl = XmlService.createElement("definedNames", ns);
+      insertXmlChildInOrder_(workbookEl, definedNamesEl, "definedNames", workbookChildOrder, ns);
+    }
+
+    const quotedSheetName = "'" + String(sheetName).replace(/'/g, "''") + "'";
+    const printAreaNameEl = XmlService.createElement("definedName", ns)
+      .setAttribute("name", "_xlnm.Print_Area")
+      .setAttribute("localSheetId", "0")
+      .setText(quotedSheetName + "!" + IMPROVEMENT_PRINT_AREA_A1);
+    definedNamesEl.addContent(printAreaNameEl);
+
+    const newWorkbookXml = XmlService.getRawFormat().format(workbookDoc);
+
+    const newEntries = entries.map(function(entry, idx) {
+      if (idx === sheetEntryIndex) return Utilities.newBlob(newSheetXml, "application/xml", sheetXmlName);
+      if (idx === workbookEntryIndex) return Utilities.newBlob(newWorkbookXml, "application/xml", "xl/workbook.xml");
+      return entry;
+    });
+
+    return Utilities.zip(newEntries, "fixed.xlsx").getBytes();
+  } catch (error) {
+    return xlsxBytes;
+  }
+}
+
+
+/**************************************************************
+ * parentEl의 자식들 중, orderList 기준으로 newChildName보다 뒤에
+ * 와야 하는 첫 번째 자식 바로 앞에 newChildEl을 끼워 넣습니다(그런
+ * 자식이 없으면 맨 뒤에 추가) — OOXML 스키마가 요구하는 자식 순서를
+ * 지키기 위한 범용 헬퍼입니다.
+ **************************************************************/
+function insertXmlChildInOrder_(parentEl, newChildEl, newChildName, orderList, ns) {
+  const newChildPos = orderList.indexOf(newChildName);
+  const children = parentEl.getChildren();
+
+  for (let i = 0; i < children.length; i++) {
+    const childPos = orderList.indexOf(children[i].getName());
+    if (childPos > newChildPos) {
+      parentEl.addContent(i, newChildEl);
+      return;
+    }
+  }
+  parentEl.addContent(newChildEl);
+}
+
+
+/**************************************************************
+ * 스프레드시트 ID로 xlsx 내보내기 → 원본 바이트 배열로 반환
+ * (이 스크립트 자신의 OAuth 토큰으로 export 엔드포인트를 호출합니다)
+ **************************************************************/
+function fetchSpreadsheetXlsxBytes_(spreadsheetId) {
+  const url = "https://docs.google.com/spreadsheets/d/" + spreadsheetId + "/export?format=xlsx";
+
+  const response = UrlFetchApp.fetch(url, {
+    headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true
+  });
+
+  if (response.getResponseCode() !== 200) {
+    throw new Error("엑셀 내보내기에 실패했습니다 (" + response.getResponseCode() + ")");
+  }
+
+  return response.getBlob().getBytes();
 }
 
 
@@ -744,18 +905,7 @@ function exportFullWorkbookAction_() {
  * (이 스크립트 자신의 OAuth 토큰으로 export 엔드포인트를 호출합니다)
  **************************************************************/
 function exportSpreadsheetAsXlsxBase64_(spreadsheetId) {
-  const url = "https://docs.google.com/spreadsheets/d/" + spreadsheetId + "/export?format=xlsx";
-
-  const response = UrlFetchApp.fetch(url, {
-    headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
-    muteHttpExceptions: true
-  });
-
-  if (response.getResponseCode() !== 200) {
-    throw new Error("엑셀 내보내기에 실패했습니다 (" + response.getResponseCode() + ")");
-  }
-
-  return Utilities.base64Encode(response.getBlob().getBytes());
+  return Utilities.base64Encode(fetchSpreadsheetXlsxBytes_(spreadsheetId));
 }
 
 
