@@ -11,18 +11,21 @@
   --bg:#f6f7f9; --panel:#ffffff; --text:#1d2330; --muted:#6b7280; --line:#e5e7eb;
   --accent:#2563eb; --accent-soft:#e8efff; --warn:#b45309; --warn-soft:#fef3c7;
   --danger:#b91c1c; --danger-soft:#fee2e2; --ok:#047857; --ok-soft:#d1fae5; --row-hover:#f3f4f6;
+  --partial:#a16207; --partial-soft:#fef9c3;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#111318; --panel:#1a1d24; --text:#e6e8ee; --muted:#9aa1ad; --line:#2b2f39;
     --accent:#6ea0ff; --accent-soft:#1f2a44; --warn:#fbbf24; --warn-soft:#3a2f12;
     --danger:#f87171; --danger-soft:#3b1a1a; --ok:#34d399; --ok-soft:#123227; --row-hover:#222630;
+    --partial:#fde047; --partial-soft:#422f0a;
   }
 }
 :root[data-theme="dark"]{
   --bg:#111318; --panel:#1a1d24; --text:#e6e8ee; --muted:#9aa1ad; --line:#2b2f39;
   --accent:#6ea0ff; --accent-soft:#1f2a44; --warn:#fbbf24; --warn-soft:#3a2f12;
   --danger:#f87171; --danger-soft:#3b1a1a; --ok:#34d399; --ok-soft:#123227; --row-hover:#222630;
+  --partial:#fde047; --partial-soft:#422f0a;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Pretendard","Malgun Gothic",system-ui,sans-serif}
@@ -66,6 +69,7 @@ td.name{white-space:normal;min-width:200px;font-weight:600}
 .b-today{background:var(--warn-soft);color:var(--warn)}
 .b-soon{background:var(--accent-soft);color:var(--accent)}
 .b-later{background:var(--ok-soft);color:var(--ok)}
+.b-partial{background:var(--partial-soft);color:var(--partial)}
 .muted{color:var(--muted)}
 tr.detail td{background:var(--bg);padding:0}
 .detail-inner{padding:8px 14px 12px 34px}
@@ -288,7 +292,8 @@ tr.detail td{background:var(--bg);padding:0}
   let insp = new Map(), inspFile = '', selInsp = new Set();
   let inboundQty = new Map(); // 단품코드 -> 입고량 합계(입고계획 T열)
   let planCodes = new Set(); // 입고계획 파일에 등장한 모든 단품코드(상태·입고량 무관)
-  const INSP = ['검사대기', '검사완료'];
+  const INSP = ['검사대기', '검사완료']; // 입고계획 M열에 실제로 올 수 있는 원본 값
+  const INSP_DISPLAY = ['검사대기', '일부검사완료', '검사완료']; // 집계 후 표시용(필터 칩 순서)
   const NONE = '__none'; // 검사상태 빈칸 (입고계획에 검사대기/완료가 없는 단품)
   // 입고계획 엑셀은 1~2행이 헤더, F열(단품코드)·M열(품질검사상태)·T열(입고량)이
   // 고정 위치라 변환 과정에서 헤더 텍스트가 깨져도 열 위치로 바로 읽습니다.
@@ -312,8 +317,12 @@ tr.detail td{background:var(--bg);padding:0}
       const qty = Number(rows[i][QTY_COL]) || 0;
       if (qty) q.set(code, (q.get(code) || 0) + qty);
     }
-    // 같은 단품코드에 대기·완료가 섞이면 '검사대기'로 봄 (아직 남은 검사가 있음)
-    insp = new Map([...m].map(([k, s]) => [k, s.has('검사대기') ? '검사대기' : '검사완료']));
+    // 같은 단품코드에 대기·완료가 둘 다 있으면 '일부검사완료', 대기만 있으면
+    // '검사대기', 완료만 있으면 '검사완료'로 봅니다.
+    insp = new Map([...m].map(([k, s]) => [
+      k,
+      s.has('검사대기') && s.has('검사완료') ? '일부검사완료' : s.has('검사대기') ? '검사대기' : '검사완료'
+    ]));
     inboundQty = q;
     planCodes = codes;
   }
@@ -354,17 +363,17 @@ tr.detail td{background:var(--bg);padding:0}
     if (e.target.files.length) loadInspFile_(e.target.files[0]);
     e.target.value = '';
   });
-  const inspBadge = s => s === '검사대기' ? '<span class="badge b-today">검사대기</span>' : s === '검사완료' ? '<span class="badge b-later">검사완료</span>' : '';
+  const inspBadge = s => s === '검사대기' ? '<span class="badge b-today">검사대기</span>' : s === '일부검사완료' ? '<span class="badge b-partial">일부검사완료</span>' : s === '검사완료' ? '<span class="badge b-later">검사완료</span>' : '';
   function renderInspInfo() {
     if (!insp.size) {
       $('insp').innerHTML = `<span class="lbl">품질검사상태</span><span class="muted" style="font-size:13px">제목 옆 '입고계획 불러오기' 버튼으로 입고계획 엑셀을 넣으면 단품코드(F열)·품질검사상태(M열) 기준으로 비교해서 검사대기/검사완료를 표시합니다.</span>`;
       return;
     }
-    const n = { 검사대기: 0, 검사완료: 0, [NONE]: 0 };
+    const n = { 검사대기: 0, 일부검사완료: 0, 검사완료: 0, [NONE]: 0 };
     for (const x of records) n[insp.get(x.code) || NONE]++;
     $('insp').innerHTML = `<span class="lbl">품질검사상태</span>
       <button class="chip ${selInsp.size ? '' : 'on'}" data-insp="">전체</button>` +
-      [...INSP, NONE].map(s => `<button class="chip ${selInsp.has(s) ? 'on' : ''}" data-insp="${s}">${s === NONE ? '빈칸' : s}<span class="n">${fmt(n[s])}</span></button>`).join('') +
+      [...INSP_DISPLAY, NONE].map(s => `<button class="chip ${selInsp.has(s) ? 'on' : ''}" data-insp="${s}">${s === NONE ? '빈칸' : s}<span class="n">${fmt(n[s])}</span></button>`).join('') +
       `<span class="muted" style="font-size:12px;margin-left:6px">${esc(inspFile)} · 검사상태 있는 단품코드 ${fmt(insp.size)}개</span>`;
   }
 
@@ -414,10 +423,10 @@ tr.detail td{background:var(--bg);padding:0}
       const key = x.name + '\u0001' + x.due;
       let g = map.get(key);
       if (!g) {
-        g = { key, name: x.name, due: x.due, qty: 0, nos: new Set(), agents: new Set(), cats: new Set(), codes: new Set(), items: new Map(), wait: new Set(), done: new Set() };
+        g = { key, name: x.name, due: x.due, qty: 0, nos: new Set(), agents: new Set(), cats: new Set(), codes: new Set(), items: new Map(), wait: new Set(), done: new Set(), partial: new Set() };
         map.set(key, g);
       }
-      if (st === '검사대기') g.wait.add(x.code); else if (st === '검사완료') g.done.add(x.code);
+      if (st === '검사대기') g.wait.add(x.code); else if (st === '일부검사완료') g.partial.add(x.code); else if (st === '검사완료') g.done.add(x.code);
       g.qty += x.qty;
       if (x.no) g.nos.add(x.no);
       if (x.agent) g.agents.add(x.agent);
@@ -431,8 +440,8 @@ tr.detail td{background:var(--bg);padding:0}
     groups = [...map.values()].map((g, i) => ({
       ...g, id: i, sku: g.codes.size,
       noText: [...g.nos].join(', '), agentText: [...g.agents].join(', '), catText: [...g.cats].join(', '),
-      inspN: g.wait.size * 1000 + g.done.size,
-      inspText: [g.wait.size ? `검사대기 ${g.wait.size}` : '', g.done.size ? `검사완료 ${g.done.size}` : ''].filter(Boolean).join(' / '),
+      inspN: g.wait.size * 1000000 + g.partial.size * 1000 + g.done.size,
+      inspText: [g.wait.size ? `검사대기 ${g.wait.size}` : '', g.partial.size ? `일부검사완료 ${g.partial.size}` : '', g.done.size ? `검사완료 ${g.done.size}` : ''].filter(Boolean).join(' / '),
       search: (g.name + ' ' + [...g.nos].join(' ') + ' ' + [...g.agents].join(' ') + ' ' + [...g.codes].join(' ')).toLowerCase()
     }));
   }
@@ -532,7 +541,7 @@ tr.detail td{background:var(--bg);padding:0}
         <td>${open.has(g.key) ? '▾' : '▸'} ${full(g.due)}</td>
         <td>${full(s)}${badge(s)}</td>
         <td class="name">${esc(g.name)}</td>
-        <td>${g.wait.size ? `<span class="badge b-today" style="margin:0">대기 ${g.wait.size}</span> ` : ''}${g.done.size ? `<span class="badge b-later" style="margin:0">완료 ${g.done.size}</span>` : ''}</td>
+        <td>${g.wait.size ? `<span class="badge b-today" style="margin:0">대기 ${g.wait.size}</span> ` : ''}${g.partial.size ? `<span class="badge b-partial" style="margin:0">일부 ${g.partial.size}</span> ` : ''}${g.done.size ? `<span class="badge b-later" style="margin:0">완료 ${g.done.size}</span>` : ''}</td>
         <td class="muted">${esc(g.noText)}</td>
         <td class="muted">${esc(g.agentText)}</td>
         <td class="muted">${esc(g.catText)}</td>
@@ -708,7 +717,8 @@ tr.detail td{background:var(--bg);padding:0}
     const ws2 = XLSX.utils.aoa_to_sheet(sheet2);
     ws2['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 36 }, { wch: 22 }, { wch: 18 }, { wch: 10 }, { wch: 16 }, { wch: 8 }, { wch: 8 }];
     // 제품구분 칸 음영: 목제상품 = 빨강, 충주2제품 = 노랑
-    // 검사상태 칸 음영: 검사완료 = 파랑 (요약 시트는 검사대기 없이 완료만 있는 건)
+    // 검사상태 칸 음영: 검사완료 = 파랑(검사대기/일부검사완료 없이 완료만 있는 건),
+    // 일부검사완료 = 노랑(검사대기·검사완료가 섞인 단품코드)
     const shade = (ws, rows, col, pick) => {
       for (let r = 1; r < rows.length; r++) {
         const rgb = pick(String(rows[r][col] ?? ''));
@@ -718,12 +728,15 @@ tr.detail td{background:var(--bg);padding:0}
       }
     };
     const catColor = v => v.includes('목제상품') ? 'FF8080' : v.includes('충주2제품') ? 'FFFF00' : null;
-    const doneColor = v => v.includes('검사완료') && !v.includes('검사대기') ? '9BC2E6' : null;
+    const doneColor = v => v.includes('검사완료') && !v.includes('검사대기') && !v.includes('일부검사완료') ? '9BC2E6' : null;
+    const partialColor = v => v.includes('일부검사완료') ? 'FFFF00' : null;
     const notInPlanColor = v => v === '0' ? 'FF0000' : null;
     shade(ws1, sheet1, 6, catColor);
     shade(ws2, sheet2, 6, catColor);
     shade(ws1, sheet1, 8, doneColor);
     shade(ws2, sheet2, 3, doneColor);
+    shade(ws1, sheet1, 8, partialColor);
+    shade(ws2, sheet2, 3, partialColor);
     shade(ws1, sheet1, 10, notInPlanColor);
     XLSX.utils.book_append_sheet(wb, ws1, '출고예정일별 단품');
     XLSX.utils.book_append_sheet(wb, ws2, '수주건 요약');
