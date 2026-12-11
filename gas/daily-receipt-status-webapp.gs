@@ -367,6 +367,20 @@ function checkAddedEntriesAction_() {
       addedRows.push(row);
     }
 
+    // 유형별자료 시트에 접수번호 정렬 없이 그대로 넣어도 "추가건"
+    // 결과는 항상 접수번호(같으면 순번) 순으로 나오도록 정렬합니다
+    // (2026-12-11 요청). typeKeyColIndexes[0]/[1]이 각각 접수번호/순번
+    // 열 위치(ROW_KEY_COLUMN_LABELS 순서 참고).
+    const receiptColIndex = typeKeyColIndexes[0];
+    const sequenceColIndex = typeKeyColIndexes[1];
+    addedRows.sort(function(a, b) {
+      const receiptCompare = normalizeText_(a[receiptColIndex])
+        .localeCompare(normalizeText_(b[receiptColIndex]), undefined, { numeric: true });
+      if (receiptCompare !== 0) return receiptCompare;
+      return normalizeText_(a[sequenceColIndex])
+        .localeCompare(normalizeText_(b[sequenceColIndex]), undefined, { numeric: true });
+    });
+
     const header = typeValues.length ? typeValues[0] : [];
     writeSheetFullReplace_(addedSheet, header, addedRows);
 
