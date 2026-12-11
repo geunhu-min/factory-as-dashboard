@@ -1976,8 +1976,18 @@
         );
       }
 
+      // 상태 메시지(완료/진행중/에러) 맨 앞에 "[yyyy-MM-dd HH:mm:ss] "를
+      // 붙여서, 나중에 다시 볼 때 언제 일어난 일인지 바로 알 수 있게
+      // 합니다(setDailyStatus_/setMonthlyClosingStatus_ 공용).
+      function timestampPrefix_() {
+        const now = new Date();
+        const pad = function(n) { return String(n).padStart(2, "0"); };
+        return "[" + now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate()) +
+          " " + pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds()) + "] ";
+      }
+
       function setDailyStatus_(message, kind) {
-        el.dailyStatusLine.textContent = message || "";
+        el.dailyStatusLine.textContent = message ? timestampPrefix_() + message : "";
         el.dailyStatusLine.className = "status-line" + (kind ? " " + kind : "");
       }
 
@@ -5949,7 +5959,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       }
 
       function setMonthlyClosingStatus_(message, kind) {
-        el.monthlyClosingStatusLine.textContent = message || "";
+        el.monthlyClosingStatusLine.textContent = message ? timestampPrefix_() + message : "";
         el.monthlyClosingStatusLine.className = "status-line" + (kind ? " " + kind : "");
       }
 

@@ -680,8 +680,13 @@ function clearSheetKeepHeader_(sheet) {
 function exportFullWorkbookAction_() {
   const spreadsheetId = SpreadsheetApp.getActiveSpreadsheet().getId();
   const base64 = exportSpreadsheetAsXlsxBase64_(spreadsheetId);
-  const fileName = "월현황(주간)_" +
-    Utilities.formatDate(new Date(), "Asia/Seoul", "yyyyMMdd_HHmm") + ".xlsx";
+
+  // 파일명은 "N월현황(오늘날짜yyMMdd)" 형식입니다(예: 2026-12-11에 받으면
+  // "12월현황(261211).xlsx").
+  const now = new Date();
+  const monthNum = Utilities.formatDate(now, "Asia/Seoul", "M");
+  const dateCode = Utilities.formatDate(now, "Asia/Seoul", "yyMMdd");
+  const fileName = monthNum + "월현황(" + dateCode + ").xlsx";
 
   return { ok: true, fileName: fileName, base64: base64 };
 }
