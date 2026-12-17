@@ -2754,7 +2754,8 @@
                   requirementColIndex !== -1 ? row.values[requirementColIndex] : "",
                   supplierColIndex !== -1 ? row.values[supplierColIndex] : "",
                   partCodeColIndex !== -1 ? row.values[partCodeColIndex] : "",
-                  colorColIndex !== -1 ? row.values[colorColIndex] : ""
+                  colorColIndex !== -1 ? row.values[colorColIndex] : "",
+                  partNameColIndex !== -1 ? row.values[partNameColIndex] : ""
                 );
               });
             }
@@ -2880,7 +2881,7 @@
       // 브라우저 팝업 창)으로 보여줌 — OS 창 그대로라 크기 조정/위치 이동이
       // 기본으로 되고, 화면 가운데에 뜨게 좌표를 계산해서 넘깁니다.
       // ESC 키로도 닫힘.
-      function showDailyRowDetail_(rowPos, accessionValue, sequenceValue, customerValue, requirementValue, supplierValue, partCodeValue, colorValue) {
+      function showDailyRowDetail_(rowPos, accessionValue, sequenceValue, customerValue, requirementValue, supplierValue, partCodeValue, colorValue, partNameValue) {
         const accession = String(accessionValue === null || accessionValue === undefined ? "" : accessionValue);
         const sequence = String(sequenceValue === null || sequenceValue === undefined ? "" : sequenceValue);
         const customer = String(customerValue === null || customerValue === undefined ? "" : customerValue);
@@ -2888,9 +2889,10 @@
         const supplier = String(supplierValue === null || supplierValue === undefined ? "" : supplierValue);
         const partCode = String(partCodeValue === null || partCodeValue === undefined ? "" : partCodeValue);
         const color = String(colorValue === null || colorValue === undefined ? "" : colorValue);
+        const partName = String(partNameValue === null || partNameValue === undefined ? "" : partNameValue);
 
         const width = 420;
-        const height = 400;
+        const height = 440;
         const left = Math.max(0, Math.round((window.screen.width - width) / 2));
         const top = Math.max(0, Math.round((window.screen.height - height) / 2));
 
@@ -2932,6 +2934,7 @@
                   <div class="field"><label>제품코드</label><span>${escapeHtmlDaily_(partCode)}</span></div>
                   <div class="field"><label>칼라</label><span>${escapeHtmlDaily_(color)}</span></div>
                 </div>
+                <div class="field"><label>부품명</label><span>${escapeHtmlDaily_(partName)}</span></div>
                 <div class="field"><label>고객명</label><span>${escapeHtmlDaily_(customer)}</span></div>
                 <div class="field"><label>요구내역</label><span>${escapeHtmlDaily_(requirement)}</span></div>
               </div>
