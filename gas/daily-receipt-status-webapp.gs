@@ -382,7 +382,10 @@ function checkAddedEntriesAction_() {
     });
 
     const header = typeValues.length ? typeValues[0] : [];
-    writeSheetFullReplace_(addedSheet, header, addedRows);
+    // 네 번째 인자(typeSheet)로 유형별자료의 날짜 표시 형식 등 서식을
+    // 그대로 복사해, 추가건/이전데이터 칸의 "모양"이 유형별자료와
+    // 달라지지 않게 합니다(2026-12-29 요청).
+    writeSheetFullReplace_(addedSheet, header, addedRows, typeSheet);
 
     results.push({ factory: group.label, addedCount: addedRows.length });
 
@@ -390,7 +393,7 @@ function checkAddedEntriesAction_() {
     // 바뀌지 않았으니 위에서 이미 읽어둔 typeValues를 그대로 재사용합니다
     // (유형별자료를 다시 읽는 두 번째 getValues() 호출을 없앰).
     const compareDataRows = typeValues.slice(1);
-    writeSheetFullReplace_(compareSheet, header, compareDataRows);
+    writeSheetFullReplace_(compareSheet, header, compareDataRows, typeSheet);
   });
 
   return { ok: true, results: results };
@@ -522,7 +525,7 @@ function readAllValues_(sheet) {
 // 그 값을 그대로 가져다 쓰지 않고 이 고정값으로 통일합니다.
 const DEFAULT_ROW_HEIGHT_PX = 20;
 
-function writeSheetFullReplace_(sheet, header, dataRows) {
+function writeSheetFullReplace_(sheet, header, dataRows, formatSourceSheet) {
   // sheet.clear()는 내용뿐 아니라 서식 전체를 지우는데, 이때 행 높이가
   // "행 높이 지정"(고정값)으로 돼 있던 행도 "데이터에 맞추기"(자동)로
   // 리셋돼버립니다 — 그래서 뒤에서 setRowHeights로 아무리 값을 다시
@@ -549,8 +552,29 @@ function writeSheetFullReplace_(sheet, header, dataRows) {
     return fixedRow;
   });
 
+  const dataRowCount = normalized.length - (hasHeader ? 1 : 0);
+  const dataStartRow = hasHeader ? 2 : 1;
+
+  // formatSourceSheet(유형별자료)가 넘어오면, 값을 쓰기 전에 그 시트의
+  // 서식(날짜 표시 형식 등)을 열 단위로 그대로 복사해옵니다. 그냥
+  // setValues()만 하면 날짜처럼 Date 객체로 읽힌 값은 이 시트에 원래
+  // 있던(혹은 구글 시트가 기본값으로 다시 정한) 표시 형식을 따라가서
+  // 유형별자료와 모양이 달라질 수 있습니다(2026-12-29 요청 — 추가건/
+  // 이전데이터가 유형별자료와 그대로 같은 모양으로 보이게).
+  if (formatSourceSheet && dataRowCount > 0) {
+    const sourceLastRow = formatSourceSheet.getLastRow();
+    if (sourceLastRow >= 2) {
+      const sourceFormats = formatSourceSheet.getRange(2, 1, 1, columnCount).getNumberFormats()[0];
+      const formatMatrix = [];
+      for (let r = 0; r < dataRowCount; r++) formatMatrix.push(sourceFormats.slice());
+      sheet.getRange(dataStartRow, 1, dataRowCount, columnCount).setNumberFormats(formatMatrix);
+    }
+  }
+
   // F열(순번)은 "01"처럼 앞자리 0이 있는 값이 숫자로 바뀌지 않도록,
-  // 값을 쓰기 전에 그 열을 텍스트 서식으로 먼저 고정해둡니다.
+  // 값을 쓰기 전에 그 열을 텍스트 서식으로 먼저 고정해둡니다(위에서
+  // formatSourceSheet 서식을 복사했어도 이 두 열만은 항상 텍스트
+  // 서식이어야 하므로 마지막에 덮어씁니다).
   if (columnCount >= SEQUENCE_COLUMN_NUMBER) {
     sheet.getRange(1, SEQUENCE_COLUMN_NUMBER, normalized.length, 1).setNumberFormat("@");
   }
@@ -558,10 +582,9 @@ function writeSheetFullReplace_(sheet, header, dataRows) {
   // 색상 열도 같은 이유로 값을 쓰기 전에 텍스트 서식으로 고정합니다
   // ("061" 같은 값이 서식이 General인 채로 쓰이면 숫자로 바뀜).
   const colorColIndex = header.indexOf("색상");
-  const dataRowCount = normalized.length - (hasHeader ? 1 : 0);
 
   if (colorColIndex !== -1 && colorColIndex < columnCount && dataRowCount > 0) {
-    sheet.getRange(hasHeader ? 2 : 1, colorColIndex + 1, dataRowCount, 1).setNumberFormat("@");
+    sheet.getRange(dataStartRow, colorColIndex + 1, dataRowCount, 1).setNumberFormat("@");
   }
 
   sheet.getRange(1, 1, normalized.length, columnCount).setValues(normalized);
