@@ -556,35 +556,49 @@ function writeSheetFullReplace_(sheet, header, dataRows, formatSourceSheet) {
   const dataStartRow = hasHeader ? 2 : 1;
 
   // formatSourceSheet(유형별자료)가 넘어오면, 값을 쓰기 전에 그 시트의
-  // 서식(날짜 표시 형식 등)을 열 단위로 그대로 복사해옵니다. 그냥
-  // setValues()만 하면 날짜처럼 Date 객체로 읽힌 값은 이 시트에 원래
-  // 있던(혹은 구글 시트가 기본값으로 다시 정한) 표시 형식을 따라가서
-  // 유형별자료와 모양이 달라질 수 있습니다(2026-12-29 요청 — 추가건/
-  // 이전데이터가 유형별자료와 그대로 같은 모양으로 보이게).
+  // 2행(첫 데이터 행) 서식(글자체/크기/색/숫자·날짜 표시 형식 등 보이는
+  // 모양 전체)을 그대로 복사해옵니다. PASTE_FORMAT이라 값은 안 건드리고
+  // 서식만 가져오며, 원본보다 대상 행 수가 많아도 1행짜리 서식이
+  // 반복돼 채워집니다(2026-12-29 요청 — 추가건/이전데이터가 유형별자료와
+  // 그대로 같은 모양으로 보이게).
+  //
+  // 처음에는 숫자 서식(getNumberFormats)만 복사했는데, 그러면 유형별
+  // 자료가 "번호"/숫자 모양 열을 텍스트(@) 서식으로 저장해둔 경우까지
+  // 유형별자료 쪽 실제 서식(텍스트가 아닌 일반 서식일 수 있음)으로
+  // 덮어써서, 뒤의 setValues()에서 그 열의 "1"/"0" 같은 텍스트 값이
+  // 숫자로 둔갑해 번호/0 열이 비어 보이는 문제가 있었음(2026-12-30
+  // 확인). 그래서 아래 generic 텍스트 서식 강제 루프로 보완합니다.
   if (formatSourceSheet && dataRowCount > 0) {
     const sourceLastRow = formatSourceSheet.getLastRow();
     if (sourceLastRow >= 2) {
-      const sourceFormats = formatSourceSheet.getRange(2, 1, 1, columnCount).getNumberFormats()[0];
-      const formatMatrix = [];
-      for (let r = 0; r < dataRowCount; r++) formatMatrix.push(sourceFormats.slice());
-      sheet.getRange(dataStartRow, 1, dataRowCount, columnCount).setNumberFormats(formatMatrix);
+      formatSourceSheet.getRange(2, 1, 1, columnCount).copyTo(
+        sheet.getRange(dataStartRow, 1, dataRowCount, columnCount),
+        SpreadsheetApp.CopyPasteType.PASTE_FORMAT,
+        false
+      );
     }
   }
 
-  // F열(순번)은 "01"처럼 앞자리 0이 있는 값이 숫자로 바뀌지 않도록,
-  // 값을 쓰기 전에 그 열을 텍스트 서식으로 먼저 고정해둡니다(위에서
-  // formatSourceSheet 서식을 복사했어도 이 두 열만은 항상 텍스트
-  // 서식이어야 하므로 마지막에 덮어씁니다).
-  if (columnCount >= SEQUENCE_COLUMN_NUMBER) {
-    sheet.getRange(1, SEQUENCE_COLUMN_NUMBER, normalized.length, 1).setNumberFormat("@");
-  }
-
-  // 색상 열도 같은 이유로 값을 쓰기 전에 텍스트 서식으로 고정합니다
-  // ("061" 같은 값이 서식이 General인 채로 쓰이면 숫자로 바뀜).
-  const colorColIndex = header.indexOf("색상");
-
-  if (colorColIndex !== -1 && colorColIndex < columnCount && dataRowCount > 0) {
-    sheet.getRange(dataStartRow, colorColIndex + 1, dataRowCount, 1).setNumberFormat("@");
+  // "01", "061"처럼 숫자처럼 생긴 값이 텍스트로 들어있는 열은, 그 열의
+  // 서식이 텍스트(@)가 아닌 채로 setValues()를 하면 구글 시트가 자동
+  // 으로 숫자로 바꿔버립니다(순번 "01"→1, 색상 "061"→61, 번호/0 열의
+  // "1"/"0"도 같은 문제). 특정 열 이름을 하드코딩하지 않고, 실제로
+  // 쓰려는 데이터 행 값을 보고 숫자만으로 된 텍스트 값이 하나라도 있는
+  // 열은 전부 텍스트 서식으로 먼저 고정합니다.
+  if (dataRowCount > 0) {
+    const textForceColIndexes = new Set();
+    for (let col = 0; col < columnCount; col++) {
+      for (let r = hasHeader ? 1 : 0; r < normalized.length; r++) {
+        const v = normalized[r][col];
+        if (typeof v === "string" && v !== "" && /^\d+$/.test(v)) {
+          textForceColIndexes.add(col);
+          break;
+        }
+      }
+    }
+    textForceColIndexes.forEach(function(col) {
+      sheet.getRange(dataStartRow, col + 1, dataRowCount, 1).setNumberFormat("@");
+    });
   }
 
   sheet.getRange(1, 1, normalized.length, columnCount).setValues(normalized);
