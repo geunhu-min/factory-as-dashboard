@@ -54,10 +54,12 @@
  *   sheet="발행이력"로 이 누적 이력을 그대로 읽어 보여줍니다(별도
  *   액션 없이 기존 읽기 액션을 그대로 재사용).
  * - doPost action="uploadImprovementHistoryImage": 발행이력 표의 "추가"
- *   버튼 — 사진을 드라이브에 올리고 그 행의 이미지 열에 링크를 쓰고,
- *   완결구분을 자동으로 "완결"로 바꿉니다.
+ *   버튼 — 사진을 드라이브에 올리고 그 행의 이미지 열에 링크를 씁니다.
  * - doPost action="deleteImprovementHistoryImage": 발행이력 표 라이트박스의
- *   "삭제" 버튼 — 이미지 열을 비우고 완결구분도 다시 공란으로 되돌립니다.
+ *   "삭제" 버튼 — 이미지 열을 비웁니다.
+ * - doPost action="setImprovementHistoryStatus": 발행이력 표 "완결구분" 칸의
+ *   버튼(2026-12-31 요청) — 기본 "미회수"(노란색)와 "회수완료"(빨간색)를
+ *   클릭할 때마다 서로 토글합니다(사진 추가/삭제와는 무관한 별도 상태).
  * - doPost action="deleteImprovementHistoryRows": 발행이력 표의 "삭제"
  *   버튼 — 체크한 행들을 지웁니다(rowIndexes 배열).
  * - doPost action="reissueImprovementSheets": 발행이력 표의 "재발행"
@@ -169,6 +171,10 @@ function doPost(e) {
       return jsonOutput_(deleteImprovementHistoryImageAction_(body));
     }
 
+    if (action === "setImprovementHistoryStatus") {
+      return jsonOutput_(setImprovementHistoryStatusAction_(body));
+    }
+
     if (action === "deleteImprovementHistoryRows") {
       return jsonOutput_(deleteImprovementHistoryRowsAction_(body.rowIndexes || []));
     }
@@ -192,6 +198,7 @@ const IMPROVEMENT_TEMPLATE_SHEET_NAME = "시트1";
 // "수량"(회의자료의 수량 열)도 발행 당시 값을 같이 남겨둡니다 — "재발행"
 // 버튼이 다시 조회하지 않고 이 값을 그대로 재사용합니다(reissueImprovementSheetsAction_
 // 참고). "완결구분"/"이미지"는 발행 후 대시보드에서 직접 관리하는 열로,
+// "완결구분"은 setImprovementHistoryStatusAction_(버튼 토글), "이미지"는
 // uploadImprovementHistoryImageAction_/deleteImprovementHistoryImageAction_
 // 참고.
 const IMPROVEMENT_HISTORY_SHEET_NAME = "발행이력";
@@ -202,6 +209,10 @@ const IMPROVEMENT_HISTORY_HEADER = [
 ];
 const IMPROVEMENT_HISTORY_IMAGE_COLUMN = IMPROVEMENT_HISTORY_HEADER.indexOf("이미지") + 1;
 const IMPROVEMENT_HISTORY_STATUS_COLUMN = IMPROVEMENT_HISTORY_HEADER.indexOf("완결구분") + 1;
+// "완결구분" 버튼이 토글하는 두 상태(2026-12-31 요청) — 그 외 값(공란,
+// 예전 자동완결 로직이 남긴 "완결" 등)은 모두 기본 상태(미회수)로 봅니다.
+const IMPROVEMENT_HISTORY_STATUS_DEFAULT = "미회수";
+const IMPROVEMENT_HISTORY_STATUS_DONE = "회수완료";
 
 /**************************************************************
  * "개선대책서발행" 버튼 액션. entries는 라벨(제목/제품코드/부품명/색상/
@@ -325,7 +336,7 @@ function generateImprovementSheetsCore_(entries, logHistory) {
       entry["유형"] || "",
       entry["수량"] || "",
       entry["하자내역"] || "",
-      "", // 완결구분 — 사진을 추가하기 전까지는 공란
+      IMPROVEMENT_HISTORY_STATUS_DEFAULT, // 완결구분 — 버튼 기본 상태(미회수)
       ""  // 이미지 — 사진을 추가하기 전까지는 공란
     ]);
   });
@@ -422,7 +433,6 @@ function uploadImprovementHistoryImageAction_(body) {
   const url = file.getUrl();
 
   sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_IMAGE_COLUMN).setValue(url);
-  sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_STATUS_COLUMN).setValue("완결");
 
   return { ok: true, url: url, rowIndex: rowIndex };
 }
@@ -430,9 +440,9 @@ function uploadImprovementHistoryImageAction_(body) {
 
 /**************************************************************
  * "개선대책서" 버튼(발행이력 표)의 라이트박스 "삭제" 버튼 — 이미지 열을
- * 비우고(그 값이 이 파일이 올린 드라이브 링크면 휴지통으로 보냄),
- * 완결구분도 다시 공란으로 되돌립니다(daily-recovery-accumulate-webapp.gs의
- * deleteRecoveryImageAction_과 같은 방식).
+ * 비웁니다(그 값이 이 파일이 올린 드라이브 링크면 휴지통으로 보냄,
+ * daily-recovery-accumulate-webapp.gs의 deleteRecoveryImageAction_과 같은
+ * 방식). "완결구분"은 이제 사진과 무관한 별도 버튼 상태라 건드리지 않습니다.
  **************************************************************/
 function driveFileIdFromImprovementUrl_(url) {
   const text = String(url || "");
@@ -460,7 +470,6 @@ function deleteImprovementHistoryImageAction_(body) {
   const cell = sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_IMAGE_COLUMN);
   const existingUrl = String(cell.getValue() || "");
   cell.setValue("");
-  sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_STATUS_COLUMN).setValue("");
 
   const fileId = driveFileIdFromImprovementUrl_(existingUrl);
   if (fileId) {
@@ -472,6 +481,43 @@ function deleteImprovementHistoryImageAction_(body) {
   }
 
   return { ok: true, rowIndex: rowIndex };
+}
+
+
+/**************************************************************
+ * "개선대책서" 버튼(발행이력 표)의 "완결구분" 칸 토글 버튼(2026-12-31
+ * 요청) — "미회수"(기본, 노란색)와 "회수완료"(빨간색)를 클릭할 때마다
+ * 서로 바꿉니다. status를 명시적으로 안 보내면 현재 셀 값을 보고
+ * 반대 상태로 뒤집습니다(화면에서 보내는 값과 항상 같게 유지).
+ **************************************************************/
+function setImprovementHistoryStatusAction_(body) {
+  const rowIndex = Number(body.rowIndex);
+
+  if (!rowIndex || rowIndex < 2) {
+    throw new Error("rowIndex가 올바르지 않습니다.");
+  }
+
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(IMPROVEMENT_HISTORY_SHEET_NAME);
+  if (!sheet) {
+    throw new Error("'" + IMPROVEMENT_HISTORY_SHEET_NAME + "' 시트를 찾을 수 없습니다.");
+  }
+  if (rowIndex > sheet.getLastRow()) {
+    throw new Error("시트 범위를 벗어난 행입니다: " + rowIndex);
+  }
+
+  const cell = sheet.getRange(rowIndex, IMPROVEMENT_HISTORY_STATUS_COLUMN);
+  const requestedStatus = String(body.status || "");
+  const nextStatus = requestedStatus === IMPROVEMENT_HISTORY_STATUS_DONE
+    ? IMPROVEMENT_HISTORY_STATUS_DONE
+    : (requestedStatus === IMPROVEMENT_HISTORY_STATUS_DEFAULT
+      ? IMPROVEMENT_HISTORY_STATUS_DEFAULT
+      : (String(cell.getValue() || "") === IMPROVEMENT_HISTORY_STATUS_DONE
+        ? IMPROVEMENT_HISTORY_STATUS_DEFAULT
+        : IMPROVEMENT_HISTORY_STATUS_DONE));
+
+  cell.setValue(nextStatus);
+
+  return { ok: true, rowIndex: rowIndex, status: nextStatus };
 }
 
 

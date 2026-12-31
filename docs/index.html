@@ -779,6 +779,7 @@
         <button type="button" id="dailyImprovementHistoryReissueBtn">재발행</button>
       </div>
       <input id="dailyImprovementHistoryImageInput" type="file" accept="image/*" hidden />
+      <div id="dailyImprovementCountsBar" class="monthly-counts-bar" hidden></div>
 
       <div id="dailyStatusLine" class="status-line"></div>
 
@@ -1601,6 +1602,7 @@
         dailyImprovementHistoryDeleteBtn: document.getElementById("dailyImprovementHistoryDeleteBtn"),
         dailyImprovementHistoryReissueBtn: document.getElementById("dailyImprovementHistoryReissueBtn"),
         dailyImprovementHistoryImageInput: document.getElementById("dailyImprovementHistoryImageInput"),
+        dailyImprovementCountsBar: document.getElementById("dailyImprovementCountsBar"),
         dailyPackagingReplaceBtn: document.getElementById("dailyPackagingReplaceBtn"),
         dailyPackagingDateCheckBtn: document.getElementById("dailyPackagingDateCheckBtn"),
         dailyPackagingDateCheckMeetingBtn: document.getElementById("dailyPackagingDateCheckMeetingBtn"),
@@ -2566,6 +2568,11 @@
         // 썸네일+"추가" 버튼 위젯으로 바뀝니다(buildImprovementHistoryImageCell_).
         const improvementImageColIndex = findHeaderIndex_(header, "이미지");
 
+        // "개선대책서" 표(발행이력)의 "완결구분" 칸 — 클릭할 때마다
+        // 미회수(노란색)/회수완료(빨간색)를 토글하는 버튼으로 바뀝니다
+        // (buildImprovementHistoryStatusCell_, 2026-12-31 요청).
+        const improvementStatusColIndex = findHeaderIndex_(header, "완결구분");
+
         // 회의자료 표에서 금액 칸을 고치면 그 행의 일일합계(금액+패널티)와
         // 맨 아래 일일합계 요약행(금액/패널티/일일합계 합계)도 바로 같이
         // 바뀌어 보이게 하기 위한 열 위치(회의자료가 아닌 다른 표에는
@@ -2738,6 +2745,12 @@
               td.appendChild(buildImprovementHistoryImageCell_(row));
             }
 
+            if (colIndex === improvementStatusColIndex && !isSummaryRow) {
+              td.textContent = "";
+              td.contentEditable = "false";
+              td.appendChild(buildImprovementHistoryStatusCell_(row));
+            }
+
             if (colIndex === accessionColIndex && requirementColIndex !== -1) {
               const requirementValue = row.values[requirementColIndex];
               td.title = String(requirementValue === null || requirementValue === undefined ? "" : requirementValue);
@@ -2857,6 +2870,31 @@
         }
 
         updateDailySelectAllState_(displayedPositions);
+        renderImprovementCountsBar_(header, improvementStatusColIndex);
+      }
+
+      // "개선대책서" 표(발행이력)의 "새로고침" 버튼 아래 발생수/회수완료/
+      // 미회수 건수 표시(2026-12-31 요청, 월간마감의 monthlyCountsBar와
+      // 같은 모양새). 다른 표를 보고 있을 때는(statusColIndex가 -1)
+      // 숨깁니다.
+      function renderImprovementCountsBar_(header, statusColIndex) {
+        if (statusColIndex === -1) {
+          el.dailyImprovementCountsBar.hidden = true;
+          return;
+        }
+
+        let doneCount = 0;
+        dailyCurrentRows.forEach(function(row) {
+          if (String(row.values[statusColIndex] || "") === IMPROVEMENT_STATUS_DONE_) doneCount++;
+        });
+        const totalCount = dailyCurrentRows.length;
+        const uncollectedCount = totalCount - doneCount;
+
+        el.dailyImprovementCountsBar.innerHTML =
+          "<span class=\"count-label\">발생수</span> " + totalCount + "건, " +
+          "<span class=\"count-label\">회수완료</span> " + doneCount + "건, " +
+          "<span class=\"count-label\">미회수</span> " + uncollectedCount + "건";
+        el.dailyImprovementCountsBar.hidden = false;
       }
 
       // 구분 필터 드롭다운이 열려있을 때, 그 바깥을 클릭하면 확인하지 않은
@@ -4253,10 +4291,10 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       }
 
       // "추가" 버튼으로 고른 사진을 업로드합니다 — 성공하면 그 행의
-      // 이미지 칸과 완결구분(자동 "완결")을 화면에도 바로 반영합니다.
-      // loaded도 같이 맞춰둬야, 다른 칸을 고쳐서 "저장"을 누를 때 이
-      // 서버발 변경이 "그 사이 다른 곳에서 바뀐 값"으로 오인되어
-      // 충돌 처리되지 않습니다.
+      // 이미지 칸을 화면에도 바로 반영합니다. "완결구분"은 사진과 무관한
+      // 별도 토글 버튼이라 여기서는 건드리지 않습니다. loaded도 같이
+      // 맞춰둬야, 다른 칸을 고쳐서 "저장"을 누를 때 이 서버발 변경이
+      // "그 사이 다른 곳에서 바뀐 값"으로 오인되어 충돌 처리되지 않습니다.
       async function uploadImprovementHistoryImage_(file) {
         const rowIndex = pendingImprovementHistoryRowIndex;
         pendingImprovementHistoryRowIndex = null;
@@ -4296,9 +4334,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           const targetRow = dailyCurrentRows.find(function(r) { return r.rowIndex === rowIndex; });
           if (targetRow) {
             const imageColIdx = findHeaderIndex_(dailyCurrentHeader, "이미지");
-            const statusColIdx = findHeaderIndex_(dailyCurrentHeader, "완결구분");
             if (imageColIdx !== -1) targetRow.values[imageColIdx] = data.url;
-            if (statusColIdx !== -1) targetRow.values[statusColIdx] = "완결";
             targetRow.loaded = targetRow.values.slice();
           }
           redrawDailyTable_();
@@ -4311,9 +4347,68 @@ A/S자재 입고설정에서 조회하시면 됩니다.
         }
       }
 
+      // "개선대책서" 표의 "완결구분" 칸 — 미회수(기본, 노란색)/회수완료
+      // (빨간색) 토글 버튼(2026-12-31 요청). 서버가 실제로 쓴 값을
+      // 그대로 돌려주므로 그 값으로 화면/loaded를 맞춥니다.
+      const IMPROVEMENT_STATUS_DEFAULT_ = "미회수";
+      const IMPROVEMENT_STATUS_DONE_ = "회수완료";
+
+      function buildImprovementHistoryStatusCell_(row) {
+        const statusColIdx = findHeaderIndex_(dailyCurrentHeader, "완결구분");
+        const currentStatus = statusColIdx !== -1 && String(row.values[statusColIdx] || "") === IMPROVEMENT_STATUS_DONE_
+          ? IMPROVEMENT_STATUS_DONE_
+          : IMPROVEMENT_STATUS_DEFAULT_;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = currentStatus;
+        btn.style.cssText = "border:0;border-radius:4px;padding:4px 10px;font-weight:700;cursor:pointer;color:#fff;";
+        btn.style.backgroundColor = currentStatus === IMPROVEMENT_STATUS_DONE_ ? "#dc2626" : "#eab308";
+        btn.addEventListener("click", function() {
+          toggleImprovementHistoryStatus_(row, currentStatus);
+        });
+        return btn;
+      }
+
+      async function toggleImprovementHistoryStatus_(row, currentStatus) {
+        const url = el.dailyImprovementWebappUrl.value.trim();
+        if (!url) {
+          setDailyStatus_("개선대책서 웹 앱 URL을 먼저 입력하고 저장하세요.", "error");
+          return;
+        }
+
+        const nextStatus = currentStatus === IMPROVEMENT_STATUS_DONE_ ? IMPROVEMENT_STATUS_DEFAULT_ : IMPROVEMENT_STATUS_DONE_;
+        setDailyStatus_("완결구분 변경 중...", "");
+
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "setImprovementHistoryStatus",
+              rowIndex: row.rowIndex,
+              status: nextStatus
+            })
+          });
+          const data = await response.json();
+          if (data.error) throw new Error(data.error);
+
+          const targetRow = dailyCurrentRows.find(function(r) { return r.rowIndex === row.rowIndex; });
+          if (targetRow) {
+            const statusColIdx = findHeaderIndex_(dailyCurrentHeader, "완결구분");
+            if (statusColIdx !== -1) targetRow.values[statusColIdx] = data.status;
+            targetRow.loaded = targetRow.values.slice();
+          }
+          redrawDailyTable_();
+          setDailyStatus_("완결구분 변경 완료.", "ok");
+        } catch (error) {
+          setDailyStatus_("완결구분 변경 실패: " + error.message, "error");
+        }
+      }
+
       // "개선대책서" 표의 이미지 라이트박스 — "회수현황" 라이트박스
-      // (ensureDailyRecoveryLightbox_ 등)와 같은 모양/조작이지만, 삭제 시
-      // 완결구분도 같이 공란으로 되돌려야 해서 별도 오버레이로 둡니다.
+      // (ensureDailyRecoveryLightbox_ 등)와 같은 모양/조작이지만, 별도
+      // 오버레이로 둡니다("완결구분"은 이제 별도 토글 버튼이라 무관).
       let dailyImprovementLightboxRow = null;
       let dailyImprovementLightboxZoom = 1;
 
@@ -4442,7 +4537,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
       async function deleteImprovementHistoryImage_() {
         const row = dailyImprovementLightboxRow;
         if (!row) return;
-        if (!confirm("등록한 이미지를 삭제할까요? 완결구분도 다시 공란으로 바뀝니다.")) return;
+        if (!confirm("등록한 이미지를 삭제할까요?")) return;
 
         const url = el.dailyImprovementWebappUrl.value.trim();
         if (!url) {
@@ -4462,9 +4557,7 @@ A/S자재 입고설정에서 조회하시면 됩니다.
           if (data.error) throw new Error(data.error);
 
           const imageColIdx = findHeaderIndex_(dailyCurrentHeader, "이미지");
-          const statusColIdx = findHeaderIndex_(dailyCurrentHeader, "완결구분");
           if (imageColIdx !== -1) row.values[imageColIdx] = "";
-          if (statusColIdx !== -1) row.values[statusColIdx] = "";
           row.loaded = row.values.slice();
 
           closeImprovementHistoryLightbox_();
